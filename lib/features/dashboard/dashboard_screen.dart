@@ -4,12 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/branding.dart';
+import '../../core/config.dart';
 import '../../core/responsive.dart';
 import '../../core/theme.dart';
+import '../../core/url_launcher.dart';
 import '../../data/db/app_database.dart';
 import '../../data/models/store_settings.dart';
 import '../../shared/currency.dart';
 import '../pos/pos_data_controller.dart';
+import '../subscription/subscription.dart';
 import 'dashboard_controller.dart';
 
 /// Admin dashboard. Bento layout, all data sourced from the local DB so the
@@ -20,6 +23,12 @@ class DashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
+    // Defensive: under the paid-only model a lapse locks the whole till, so
+    // this screen is unreachable while unpaid. Kept so the analytics can never
+    // render for a store the server would refuse.
+    if (!ref.watch(subscriptionProvider).premiumUnlocked) {
+      return const _DashboardLocked();
+    }
     final statsAsync = ref.watch(dashboardStatsProvider);
     final settings =
         ref.watch(posDataProvider.select((s) => s.settings)) ?? StoreSettings();
@@ -41,10 +50,147 @@ class DashboardScreen extends ConsumerWidget {
           ],
         ),
       ),
-      body: statsAsync.when(
-        data: (stats) => _DashboardBody(stats: stats, settings: settings),
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Error: $e')),
+      body: Column(
+        children: [
+          const _FilterBar(),
+          Expanded(
+            child: statsAsync.when(
+              data: (stats) => _DashboardBody(stats: stats, settings: settings),
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(child: Text('Error: $e')),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown in place of the analytics when the subscription has lapsed. The POS
+/// stays free; only this premium surface is gated.
+class _DashboardLocked extends StatelessWidget {
+  const _DashboardLocked();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      backgroundColor: scheme.surface,
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () => Navigator.of(context).pop(),
+          tooltip: 'Back',
+        ),
+        titleSpacing: 0,
+        title: Row(
+          children: const [
+            SalePilotLogo.icon(size: 26),
+            SizedBox(width: AppTokens.s3),
+            Text('Dashboard'),
+          ],
+        ),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Padding(
+            padding: const EdgeInsets.all(AppTokens.s6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 64,
+                  height: 64,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: scheme.primary.withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.lock_outline_rounded, size: 30, color: scheme.primary),
+                ),
+                const SizedBox(height: AppTokens.s4),
+                Text(
+                  'Subscription needed',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: AppTokens.s2),
+                Text(
+                  'Renew your subscription on the SalePilot website to carry on '
+                  'using this till and its dashboard.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 14, height: 1.5),
+                ),
+                const SizedBox(height: AppTokens.s6),
+                SizedBox(
+                  height: 48,
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                    label: const Text('Manage subscription'),
+                    onPressed: () => openExternalUrl(AppConfig.billingUrl),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Period filter. Everything except the inventory snapshot follows it.
+class _FilterBar extends ConsumerWidget {
+  const _FilterBar();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final range = ref.watch(dashboardRangeProvider);
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLowest,
+        border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
+      ),
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppTokens.s5, vertical: AppTokens.s2),
+      child: Row(
+        children: [
+          Icon(Icons.filter_list_rounded, size: 16, color: scheme.onSurfaceVariant),
+          const SizedBox(width: AppTokens.s2),
+          Text(
+            'Period',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: AppTokens.s3),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SegmentedButton<DashboardRange>(
+                segments: [
+                  for (final r in DashboardRange.values)
+                    ButtonSegment(value: r, label: Text(r.label)),
+                ],
+                selected: {range},
+                showSelectedIcon: false,
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  textStyle: WidgetStatePropertyAll(
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                onSelectionChanged: (sel) =>
+                    ref.read(dashboardRangeProvider.notifier).state = sel.first,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -58,19 +204,56 @@ class _DashboardBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hero = _HeroCard(
-      label: 'TODAY',
-      value: formatCurrency(stats.todayRevenue, settings),
-      sub: '${stats.todayCount} transaction${stats.todayCount == 1 ? '' : 's'}',
-      sparkline: stats.weeklyTotals,
+      label: 'REVENUE · ${stats.range.label.toUpperCase()}',
+      value: formatCurrency(stats.revenue, settings),
+      // Says whose sales these are. Store-wide figures match the web app
+      // exactly; the offline fallback covers this till only, and saying so
+      // beats letting the two apps quietly disagree.
+      sub: '${stats.count} transaction${stats.count == 1 ? '' : 's'} · '
+          'net of discounts, excl. tax'
+          '${stats.storeWide ? '' : ' · this device only (offline)'}',
+      sparkline: stats.series,
     );
-    final week = _StatCard(
-      label: 'LAST 7 DAYS',
-      value: formatCurrency(stats.weekRevenue, settings),
-      sub: '${stats.weekCount} sale${stats.weekCount == 1 ? '' : 's'}',
-      icon: Icons.show_chart_rounded,
+    final profit = _StatCard(
+      label: 'PROFIT',
+      value: formatCurrency(stats.profit, settings),
+      sub: stats.revenue <= 0
+          ? 'no sales in this period'
+          : '${stats.marginPct.toStringAsFixed(1)}% margin after cost of goods',
+      icon: Icons.savings_outlined,
       color: AppTokens.brandSuccess,
+      highlight: stats.profit < 0,
     );
-    final change = _ChangeCard(change: stats.revenueWowChange);
+    final kpis = [
+      _StatCard(
+        label: 'AVERAGE SALE',
+        value: formatCurrency(stats.averageSale, settings),
+        sub: 'per transaction',
+        icon: Icons.receipt_outlined,
+        color: Theme.of(context).colorScheme.primary,
+      ),
+      _StatCard(
+        label: 'TRANSACTIONS',
+        value: '${stats.count}',
+        sub: stats.range.label.toLowerCase(),
+        icon: Icons.point_of_sale_outlined,
+        color: AppTokens.brandSecondary,
+      ),
+      _StatCard(
+        label: 'TAX COLLECTED',
+        value: formatCurrency(stats.taxTotal, settings),
+        sub: 'owed to the taxman',
+        icon: Icons.account_balance_outlined,
+        color: AppTokens.brandWarning,
+      ),
+      _StatCard(
+        label: 'DISCOUNTS GIVEN',
+        value: formatCurrency(stats.discountTotal, settings),
+        sub: 'off list prices',
+        icon: Icons.percent_rounded,
+        color: AppTokens.brandDanger,
+      ),
+    ];
 
     final health = [
       _StatCard(
@@ -105,7 +288,11 @@ class _DashboardBody extends StatelessWidget {
       ),
     ];
 
-    final topProducts = _TopProducts(products: stats.topProducts, settings: settings);
+    final topProducts = _TopProducts(
+      products: stats.topProducts,
+      settings: settings,
+      rangeLabel: stats.range.label.toLowerCase(),
+    );
     final recentSales = _RecentSales(sales: stats.recentSales, settings: settings);
 
     return SingleChildScrollView(
@@ -119,23 +306,24 @@ class _DashboardBody extends StatelessWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // ─── Top: today + week + WoW change ───────────────────
+                  // ─── Top: revenue hero + profit ───────────────────────
                   if (narrow) ...[
                     hero,
                     const SizedBox(height: AppTokens.s3),
-                    ResponsiveCardGrid(children: [week, change]),
+                    profit,
                   ] else
                     IntrinsicHeight(
                       child: Row(
                         children: [
-                          Expanded(flex: 5, child: hero),
+                          Expanded(flex: 7, child: hero),
                           const SizedBox(width: AppTokens.s3),
-                          Expanded(flex: 3, child: week),
-                          const SizedBox(width: AppTokens.s3),
-                          Expanded(flex: 3, child: change),
+                          Expanded(flex: 3, child: profit),
                         ],
                       ),
                     ),
+                  const SizedBox(height: AppTokens.s3),
+                  // ─── Sales KPIs (avg sale, count, tax, discounts) ─────
+                  ResponsiveCardGrid(children: kpis),
                   const SizedBox(height: AppTokens.s3),
                   // ─── Inventory health (wraps 4 / 2 / 1) ───────────────
                   ResponsiveCardGrid(children: health),
@@ -180,7 +368,7 @@ class _HeroCard extends StatelessWidget {
   final String label;
   final String value;
   final String sub;
-  final List<DailyTotal> sparkline;
+  final List<SeriesPoint> sparkline;
 
   @override
   Widget build(BuildContext context) {
@@ -243,12 +431,13 @@ class _HeroCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          // Day labels under the sparkline
+          // Axis labels under the sparkline (controller decides which points
+          // get one; the rest render as empty slots to keep the spacing true).
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: sparkline
                 .map((d) => Text(
-                      _dayLabel(d.date),
+                      d.label,
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.6),
                         fontSize: 10,
@@ -261,9 +450,6 @@ class _HeroCard extends StatelessWidget {
       ),
     );
   }
-
-  static const _days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-  String _dayLabel(DateTime d) => _days[d.weekday - 1];
 }
 
 class _SparklinePainter extends CustomPainter {
@@ -421,98 +607,17 @@ class _StatCard extends StatelessWidget {
 }
 
 // ───────────────────────────────────────────────────────────────────────
-// WoW change card
-// ───────────────────────────────────────────────────────────────────────
-class _ChangeCard extends StatelessWidget {
-  const _ChangeCard({required this.change});
-  final double? change;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final c = change;
-    final positive = c != null && c > 0;
-    final negative = c != null && c < 0;
-    final color = positive
-        ? AppTokens.brandSuccess
-        : (negative ? AppTokens.brandDanger : scheme.onSurfaceVariant);
-    final icon = positive
-        ? Icons.trending_up_rounded
-        : (negative ? Icons.trending_down_rounded : Icons.trending_flat_rounded);
-
-    final valueText = c == null
-        ? '—'
-        : (c.isInfinite ? '∞' : '${c >= 0 ? '+' : ''}${c.toStringAsFixed(1)}%');
-
-    return Container(
-      padding: const EdgeInsets.all(AppTokens.s4),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-        border: Border.all(color: scheme.outlineVariant),
-        boxShadow: AppTokens.shadowSm(),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-            ),
-            child: Icon(icon, size: 18, color: color),
-          ),
-          const SizedBox(height: AppTokens.s3),
-          Text(
-            'WEEK OVER WEEK',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            valueText,
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.5,
-              color: color,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            c == null
-                ? 'Not enough data yet'
-                : (positive
-                    ? 'Today vs 7 days ago'
-                    : (negative
-                        ? 'Today vs 7 days ago'
-                        : 'No change vs 7 days ago')),
-            style: TextStyle(
-              color: scheme.onSurfaceVariant,
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ───────────────────────────────────────────────────────────────────────
 // Top products
 // ───────────────────────────────────────────────────────────────────────
 class _TopProducts extends StatelessWidget {
-  const _TopProducts({required this.products, required this.settings});
+  const _TopProducts({
+    required this.products,
+    required this.settings,
+    required this.rangeLabel,
+  });
   final List<ProductSales> products;
   final StoreSettings settings;
+  final String rangeLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -538,14 +643,14 @@ class _TopProducts extends StatelessWidget {
                   size: 18, color: scheme.primary),
               const SizedBox(width: 8),
               Text(
-                'Top products · last 7 days',
+                'Top products · $rangeLabel',
                 style: Theme.of(context).textTheme.titleSmall,
               ),
             ],
           ),
           const SizedBox(height: AppTokens.s3),
           if (products.isEmpty)
-            _emptyState(scheme, 'No sales yet this week')
+            _emptyState(scheme, 'No sales in this period')
           else
             ...products.map(
               (p) => _TopProductRow(
@@ -743,7 +848,7 @@ class _SaleRow extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        sale.customerName ?? 'Walk-in customer',
+                        sale.customerName ?? 'Walk-in Customer',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
