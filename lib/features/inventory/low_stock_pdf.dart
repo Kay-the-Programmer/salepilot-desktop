@@ -2,6 +2,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../data/models/product.dart';
+import '../../core/reorder.dart';
 import '../../data/models/store_settings.dart';
 import '../../shared/currency.dart';
 
@@ -23,7 +24,11 @@ Future<pw.Document> buildLowStockReportPdf({
     if (!p.isActive) continue;
     if (p.stock <= 0) {
       outOfStock.add(p);
-    } else if (p.reorderPoint != null && p.stock <= p.reorderPoint!) {
+    } else if (isLow(
+      stock: p.stock,
+      reorderPoint: p.reorderPoint,
+      storeThreshold: settings.lowStockThreshold,
+    )) {
       lowStock.add(p);
     }
   }

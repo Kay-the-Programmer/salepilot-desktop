@@ -644,6 +644,10 @@ class SalesRepository {
       rows.add(SaleTaxRow(
         taxClass: '${entry['taxClass'] ?? entry['tax_class'] ?? 'standard'}',
         ratePct: _toDouble(entry['ratePct'] ?? entry['rate_pct']),
+        // Needed by the receipt, which prints the split per class. Absent on a
+        // sale raised before the breakdown was stored, and 0 then.
+        net: _toDouble(entry['net']),
+        tax: _toDouble(entry['tax']),
       ));
     }
     return rows.isEmpty ? null : rows;

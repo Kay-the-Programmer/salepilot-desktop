@@ -4,9 +4,11 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app_providers.dart';
+import '../../core/reorder.dart';
 import '../../data/db/app_database.dart';
 import '../../data/models/product.dart';
 import '../auth/auth_controller.dart';
+import '../pos/pos_data_controller.dart';
 
 /// Period filter for the dashboard. All metrics (revenue, profit, average
 /// sale, top products, chart) are scoped to the selected range; inventory
@@ -152,7 +154,13 @@ final localDashboardStatsProvider = StreamProvider<DashboardStats>((ref) {
   final range = ref.watch(dashboardRangeProvider);
 
   return _combine2(db.watchAllSales(), repo.watchAll(), (sales, products) {
-    return computeDashboardStats(sales, products, range);
+    return computeDashboardStats(
+      sales,
+      products,
+      range,
+      storeThreshold:
+          ref.watch(posDataProvider).settings?.lowStockThreshold ?? 0,
+    );
   });
 });
 
@@ -246,6 +254,10 @@ DashboardStats computeDashboardStats(
   List<Product> products,
   DashboardRange range, {
   DateTime? nowOverride,
+  // The shop's low-stock default, for products with no reorder point of their
+  // own. A parameter rather than a provider read because this function is
+  // pure and tested as such; 0 means unset and core/reorder falls back to 5.
+  double storeThreshold = 0,
 }) {
   final now = nowOverride ?? DateTime.now();
   final startOfToday = DateTime(now.year, now.month, now.day);
@@ -388,7 +400,11 @@ DashboardStats computeDashboardStats(
     if (!p.isActive) continue;
     if (p.stock <= 0) {
       out++;
-    } else if (p.reorderPoint != null && p.stock <= p.reorderPoint!) {
+    } else if (isLow(
+      stock: p.stock,
+      reorderPoint: p.reorderPoint,
+      storeThreshold: storeThreshold,
+    )) {
       low++;
     }
     // Stock at COST, matching the server's `SUM(stock * cost_price)` — the

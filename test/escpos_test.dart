@@ -4,6 +4,7 @@ import 'package:salepilot_desktop/core/app_prefs.dart';
 import 'package:salepilot_desktop/core/escpos.dart';
 import 'package:salepilot_desktop/core/escpos_transport.dart';
 import 'package:salepilot_desktop/core/receipt_escpos.dart';
+import 'package:salepilot_desktop/core/tax/refund.dart';
 import 'package:salepilot_desktop/data/models/sale.dart';
 import 'package:salepilot_desktop/data/models/store_settings.dart';
 
@@ -44,6 +45,59 @@ void main() {
         total: 58,
         amountPaid: 58,
         paymentStatus: 'paid',
+      );
+
+  /// A sale carrying what the receipt used to leave off the paper: a split
+  /// payment with a reference, and a basket taxed at more than one class.
+  /// Mirrors the fixtures in `salepilot/utils/receiptEscPos.test.ts`.
+  Sale fullSale() => Sale(
+        transactionId: 'SALE-1787044297768-i5f0wxz',
+        timestamp: '2026-08-22T10:30:00.000Z',
+        cart: [
+          CartItem(
+            productId: 'bread',
+            name: 'Bread',
+            sku: 'BRD',
+            price: 100,
+            quantity: 1,
+            stock: 5,
+          ),
+          CartItem(
+            productId: 'maize',
+            name: 'Mealie meal',
+            sku: 'MZE',
+            price: 50,
+            quantity: 1,
+            stock: 5,
+            taxClass: 'zero',
+          ),
+        ],
+        subtotal: 150,
+        tax: 16,
+        discount: 0,
+        total: 166,
+        amountPaid: 166,
+        paymentStatus: 'paid',
+        storeCreditUsed: 20,
+        payments: [
+          Payment(
+            id: 'pay-1',
+            method: 'MTN',
+            amount: 120,
+            date: '2026-08-22T10:30:00.000Z',
+            reference: 'MP2208.1234.A567',
+          ),
+          Payment(
+            id: 'pay-2',
+            method: 'Cash',
+            amount: 46,
+            date: '2026-08-22T10:30:00.000Z',
+          ),
+        ],
+        taxBreakdown: const [
+          SaleTaxRow(taxClass: 'standard', ratePct: 16, net: 100, tax: 16),
+          SaleTaxRow(taxClass: 'zero', ratePct: 0, net: 50, tax: 0),
+        ],
       );
 
   /// The stream with control codes removed, leaving only what lands on paper.
@@ -276,6 +330,84 @@ void main() {
       expect(guessPaperWidth('ZJ-5890K'), 58);
       // Says nothing about width — better to leave the default than guess.
       expect(guessPaperWidth('EPSON TM-T20III'), isNull);
+    });
+  });
+
+
+  group('what the receipt was leaving off the paper', () {
+    test('splits the tax by class when more than one applied', () {
+      // A customer reclaiming tax, or an inspector reading the roll, has to
+      // see which class applied — zero-rated and exempt are not the same
+      // thing on a tax return even though both cost nothing.
+      final text = printedLines(
+        buildReceiptEscPos(fullSale(), settings,
+            paperWidth: ReceiptPaperWidth.mm80),
+      ).join(String.fromCharCode(10));
+      expect(text, contains('Standard 16% (100.00)'));
+      expect(text, contains('Zero rated (50.00)'));
+    });
+
+    test('does not split a basket that was all at one rate', () {
+      // Already fully described by the tax line above it.
+      final text = printedLines(
+        buildReceiptEscPos(saleWith(), settings,
+            paperWidth: ReceiptPaperWidth.mm80),
+      ).join(String.fromCharCode(10));
+      expect(text, isNot(contains('Standard')));
+    });
+
+    test('prints the reference under the payment it belongs to', () {
+      // What a customer quotes when querying a mobile-money payment. Web
+      // printed it; this till did not.
+      final lines = printedLines(buildReceiptEscPos(fullSale(), settings,
+          paperWidth: ReceiptPaperWidth.mm80));
+      final mtn = lines.indexWhere((l) => l.contains('MTN'));
+      expect(mtn, greaterThanOrEqualTo(0));
+      expect(lines[mtn + 1], contains('Ref: MP2208.1234.A567'));
+    });
+
+    test('adds no Ref line to a payment that has none', () {
+      final text = printedLines(
+        buildReceiptEscPos(fullSale(), settings,
+            paperWidth: ReceiptPaperWidth.mm80),
+      ).join(String.fromCharCode(10));
+      expect(text.split('Ref:').length - 1, 1);
+    });
+
+    test('still shows store credit and every tender', () {
+      final text = printedLines(
+        buildReceiptEscPos(fullSale(), settings,
+            paperWidth: ReceiptPaperWidth.mm80),
+      ).join(String.fromCharCode(10));
+      expect(text, contains('Store credit'));
+      expect(text, contains('MTN'));
+      expect(text, contains('Cash'));
+    });
+  });
+
+  group('how a tax class reads', () {
+    test('names zero-rated and exempt apart', () {
+      expect(
+        receiptClassLabel(
+          const SaleTaxRow(taxClass: 'zero', ratePct: 0, net: 50),
+        ),
+        'Zero rated (50.00)',
+      );
+      expect(
+        receiptClassLabel(
+          const SaleTaxRow(taxClass: 'exempt', ratePct: 0, net: 30),
+        ),
+        'Exempt (30.00)',
+      );
+    });
+
+    test('names the standard rate, trimmed', () {
+      expect(
+        receiptClassLabel(
+          const SaleTaxRow(taxClass: 'standard', ratePct: 16, net: 100),
+        ),
+        'Standard 16% (100.00)',
+      );
     });
   });
 

@@ -48,13 +48,34 @@ class SoldLine {
   final String taxClass;
 }
 
-/// One row of the tax breakdown stored on the sale. Only the standard row
-/// matters here: it carries the rate the sale was actually charged at, which
-/// may not be the store's rate today.
+/// One row of the tax breakdown stored on the sale (`sales.tax_breakdown`),
+/// which is the server's own `computeTax().byClass` as written at the time of
+/// sale.
+///
+/// The refund rule needs only the standard row's [ratePct] — the rate the sale
+/// was actually charged at, which may not be the store's rate today. The
+/// receipt needs [net] and [tax] per class as well, to print the split a
+/// customer reclaiming tax has to be able to read. Both come off the same
+/// stored row, so they are one type with one parser rather than two readers
+/// that can drift apart.
 class SaleTaxRow {
-  const SaleTaxRow({required this.taxClass, required this.ratePct});
+  const SaleTaxRow({
+    required this.taxClass,
+    required this.ratePct,
+    this.net = 0,
+    this.tax = 0,
+  });
+
+  /// 'standard', 'zero' or 'exempt'.
   final String taxClass;
   final double ratePct;
+
+  /// Ex-tax value of these goods, after discount. Zero on a row parsed from a
+  /// sale raised before the field was stored.
+  final double net;
+
+  /// Tax charged on them.
+  final double tax;
 }
 
 class SaleFigures {

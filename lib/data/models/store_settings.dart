@@ -26,6 +26,7 @@ class StoreSettings {
     this.businessMode = 'retail',
     this.businessTypes = const [],
     this.pricesIncludeTax = false,
+    this.lowStockThreshold = 0,
   });
 
   final String storeName;
@@ -52,6 +53,15 @@ class StoreSettings {
   /// Shelf prices already contain tax, so a bill extracts it rather than
   /// adding it on top.
   final bool pricesIncludeTax;
+
+  /// The shop's own low-stock default, for products with no reorder point of
+  /// their own. `store_settings.low_stock_threshold` on the server.
+  ///
+  /// Absent from this model until now, which is why the till's six low-stock
+  /// checks compared against the product's reorder point alone: there was
+  /// nothing to fall back TO, so a product without one was never low. 0 means
+  /// unset, and `core/reorder.dart` then uses its own fallback of 5.
+  final double lowStockThreshold;
 
   bool get isHospitality => businessMode == 'hospitality';
 
@@ -133,6 +143,11 @@ class StoreSettings {
           ? (json['businessTypes'] as List).map((e) => e.toString()).toList()
           : const [],
       pricesIncludeTax: json['pricesIncludeTax'] == true,
+      lowStockThreshold:
+          double.tryParse(
+            '${json['lowStockThreshold'] ?? json['low_stock_threshold'] ?? ''}',
+          ) ??
+          0,
     );
   }
 
@@ -150,5 +165,6 @@ class StoreSettings {
         'businessMode': businessMode,
         'businessTypes': businessTypes,
         'pricesIncludeTax': pricesIncludeTax,
+        'lowStockThreshold': lowStockThreshold,
       };
 }

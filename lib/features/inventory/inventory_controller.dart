@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app_providers.dart';
+import '../../core/reorder.dart';
+import '../pos/pos_data_controller.dart';
 import '../../data/models/product.dart';
 
 enum StockFilter {
@@ -46,6 +48,10 @@ final filteredInventoryProvider = StreamProvider<List<Product>>((ref) {
   final repo = ref.watch(productsRepositoryProvider);
   final filter = ref.watch(inventoryControllerProvider.select((s) => s.filter));
   final query = ref.watch(inventoryControllerProvider.select((s) => s.query));
+  // The shop's low-stock default. A product with no reorder point of its own
+  // is judged against this, which is what the server does — see core/reorder.
+  final storeThreshold =
+      ref.watch(posDataProvider).settings?.lowStockThreshold ?? 0;
 
   // Use watchAll so archived products can be surfaced in their own filter.
   return repo.watchAll().map((products) {
@@ -61,10 +67,15 @@ final filteredInventoryProvider = StreamProvider<List<Product>>((ref) {
       // Stock filter (only applies to active products)
       if (filter == StockFilter.outOfStock && p.stock > 0) return false;
       if (filter == StockFilter.lowStock) {
-        final reorder = p.reorderPoint;
-        if (reorder == null) return false;
-        if (p.stock <= 0) return false; // out-of-stock is its own bucket
-        if (p.stock > reorder) return false;
+        // out-of-stock is its own bucket
+        if (p.stock <= 0) return false;
+        if (!isLow(
+          stock: p.stock,
+          reorderPoint: p.reorderPoint,
+          storeThreshold: storeThreshold,
+        )) {
+          return false;
+        }
       }
       if (filter == StockFilter.inStock && p.stock <= 0) return false;
       // Search filter
@@ -104,6 +115,8 @@ class InventoryStats {
 
 final inventoryStatsProvider = StreamProvider<InventoryStats>((ref) {
   final repo = ref.watch(productsRepositoryProvider);
+  final storeThreshold =
+      ref.watch(posDataProvider).settings?.lowStockThreshold ?? 0;
   return repo.watchActive().map((products) {
     int low = 0;
     int out = 0;
@@ -112,7 +125,11 @@ final inventoryStatsProvider = StreamProvider<InventoryStats>((ref) {
     for (final p in products) {
       if (p.stock <= 0) {
         out++;
-      } else if (p.reorderPoint != null && p.stock <= p.reorderPoint!) {
+      } else if (isLow(
+        stock: p.stock,
+        reorderPoint: p.reorderPoint,
+        storeThreshold: storeThreshold,
+      )) {
         low++;
       }
       // Stock at COST, matching dashboard_controller and the server's

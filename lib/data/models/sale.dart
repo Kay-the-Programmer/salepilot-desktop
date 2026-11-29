@@ -308,6 +308,20 @@ class Sale {
         // gave at the counter is still the one the server checks, however long
         // the sale sat waiting for a connection.
         if (overrideId != null) 'overrideId': overrideId,
+        // Kept on the local copy so a reprint shows the same tax split the
+        // original receipt did, and so a refund against a sale this till
+        // raised offline is priced at the rate it was CHARGED at rather than
+        // falling back to whatever the store charges today.
+        if (taxBreakdown != null)
+          'taxBreakdown': [
+            for (final row in taxBreakdown!)
+              {
+                'taxClass': row.taxClass,
+                'ratePct': row.ratePct,
+                'net': row.net,
+                'tax': row.tax,
+              },
+          ],
         'refundStatus': 'none',
       };
 }

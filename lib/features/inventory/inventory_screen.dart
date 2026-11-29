@@ -7,6 +7,7 @@ import '../../core/branding.dart';
 import '../../core/responsive.dart';
 import '../../core/theme.dart';
 import '../../data/models/product.dart';
+import '../../core/reorder.dart';
 import '../../data/models/store_settings.dart';
 import '../../shared/currency.dart';
 import '../auth/auth_controller.dart';
@@ -787,8 +788,11 @@ class _ProductRowState extends State<_ProductRow> {
     final outOfStock = p.stock <= 0;
     final lowStock = !archived &&
         !outOfStock &&
-        p.reorderPoint != null &&
-        p.stock <= p.reorderPoint!;
+        isLow(
+          stock: p.stock,
+          reorderPoint: p.reorderPoint,
+          storeThreshold: widget.settings.lowStockThreshold,
+        );
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,

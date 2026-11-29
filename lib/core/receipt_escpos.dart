@@ -5,6 +5,7 @@ import '../data/models/store_settings.dart';
 import '../shared/currency.dart';
 import 'app_prefs.dart';
 import 'escpos.dart';
+import 'tax/refund.dart';
 import 'tax/tax_label.dart';
 
 /// Renders a sale as an ESC/POS byte stream for a thermal printer.
@@ -81,6 +82,15 @@ Uint8List buildReceiptEscPos(
       ),
       money(sale.tax),
     );
+    // Split by class when the sale carries one and more than one class was
+    // involved. A single-class basket is already fully described by the line
+    // above, and repeating it adds a line to the roll for nothing.
+    final breakdown = sale.taxBreakdown ?? const <SaleTaxRow>[];
+    if (breakdown.length > 1) {
+      for (final row in breakdown) {
+        b.columnsRow('  ${receiptClassLabel(row)}', money(row.tax));
+      }
+    }
   }
 
   // Double-width halves the usable columns, so the total is laid out against
@@ -91,6 +101,12 @@ Uint8List buildReceiptEscPos(
 
   for (final payment in sale.payments) {
     b.columnsRow(payment.method, money(payment.amount));
+    // The mobile-money or card reference, which is what a customer quotes when
+    // querying a payment. Web prints it; this did not.
+    final reference = payment.reference;
+    if (reference != null && reference.trim().isNotEmpty) {
+      b.line('  Ref: ${reference.trim()}');
+    }
   }
   final cash = sale.cashReceived;
   if (cash != null && cash > 0) {
@@ -191,4 +207,25 @@ String _formatDateTime(String iso) {
   if (d == null) return '';
   String two(int n) => n.toString().padLeft(2, '0');
   return '${two(d.day)}/${two(d.month)}/${d.year} ${two(d.hour)}:${two(d.minute)}';
+}
+
+/// How one tax class reads on a receipt: what it is, and what it was taxed at.
+///
+/// Zero-rated and exempt are named separately even though both cost nothing.
+/// A customer reclaiming tax, or an inspector reading the roll, needs to see
+/// which of the two applied — they are not the same thing on a tax return.
+/// Mirrors `classLabel` in `salepilot/utils/receiptEscPos.ts`.
+String receiptClassLabel(SaleTaxRow row) {
+  final net = row.net.toStringAsFixed(2);
+  switch (row.taxClass) {
+    case 'zero':
+      return 'Zero rated ($net)';
+    case 'exempt':
+      return 'Exempt ($net)';
+    default:
+      final rate = row.ratePct == row.ratePct.roundToDouble()
+          ? row.ratePct.toStringAsFixed(0)
+          : row.ratePct.toStringAsFixed(2);
+      return 'Standard $rate% ($net)';
+  }
 }

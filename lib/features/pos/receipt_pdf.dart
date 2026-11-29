@@ -71,13 +71,27 @@ Future<pw.Document> buildReceiptPdf(
                 sale.tax,
                 settings,
               ),
+            // The same split the thermal receipt prints, for the same reason:
+            // a customer reclaiming tax needs to see which class applied.
+            if (sale.tax > 0 && (sale.taxBreakdown?.length ?? 0) > 1)
+              ...sale.taxBreakdown!.map(
+                (row) => _totalLine(
+                  '   ${receiptClassLabel(row)}',
+                  row.tax,
+                  settings,
+                ),
+              ),
             if (sale.storeCreditUsed > 0) _totalLine('Store credit', -sale.storeCreditUsed, settings),
             pw.SizedBox(height: 2),
             _totalLine('TOTAL', sale.total, settings, bold: true, size: 12),
             pw.SizedBox(height: 6),
             if (sale.payments.isNotEmpty)
-              ...sale.payments.map((p) =>
-                  _kv(p.method, formatCurrency(p.amount, settings), small: true)),
+              ...sale.payments.expand((p) => [
+                    _kv(p.method, formatCurrency(p.amount, settings),
+                        small: true),
+                    if ((p.reference ?? '').trim().isNotEmpty)
+                      _kv('  Ref', p.reference!.trim(), small: true),
+                  ]),
             if (sale.cashReceived != null)
               _kv('Cash received', formatCurrency(sale.cashReceived!, settings), small: true),
             if (sale.changeDue != null && sale.changeDue! > 0)

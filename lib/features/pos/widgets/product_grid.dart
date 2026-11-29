@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme.dart';
 import '../../../data/models/product.dart';
+import '../../../core/reorder.dart';
 import '../../../data/models/store_settings.dart';
 import '../../../shared/currency.dart';
 import '../cart_controller.dart';
@@ -112,7 +113,12 @@ class _ProductCardState extends State<_ProductCard> {
     // plainly cooking.
     final counted = product.trackStock;
     final lowStock =
-        counted && product.reorderPoint != null && product.stock <= product.reorderPoint!;
+        counted &&
+        isLow(
+          stock: product.stock,
+          reorderPoint: product.reorderPoint,
+          storeThreshold: widget.settings.lowStockThreshold,
+        );
     final outOfStock = counted && product.stock <= 0;
     final inCart = (widget.quantityInCart ?? 0) > 0;
 
