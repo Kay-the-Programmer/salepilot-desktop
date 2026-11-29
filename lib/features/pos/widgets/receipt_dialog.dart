@@ -1,16 +1,27 @@
 import 'package:flutter/material.dart';
-import 'package:printing/printing.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app_providers.dart';
+import '../../../core/receipt_escpos.dart';
+import '../../../core/receipt_printer.dart';
 import '../../../core/theme.dart';
 import '../../../data/models/sale.dart';
 import '../../../data/models/store_settings.dart';
 import '../../../shared/currency.dart';
-import '../receipt_pdf.dart';
+import '../../../core/tax/tax_label.dart';
 
 class ReceiptDialog extends StatelessWidget {
-  const ReceiptDialog({super.key, required this.sale, required this.settings});
+  const ReceiptDialog({
+    super.key,
+    required this.sale,
+    required this.settings,
+    this.attendedBy,
+  });
   final Sale sale;
   final StoreSettings settings;
+
+  /// Cashier name printed as "Attended By", matching the web receipt.
+  final String? attendedBy;
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +54,7 @@ class ReceiptDialog extends StatelessWidget {
                     ],
                   ),
                 ),
-                _Actions(sale: sale, settings: settings),
+                _Actions(sale: sale, settings: settings, attendedBy: attendedBy),
               ],
             ),
           ),
@@ -54,9 +65,7 @@ class ReceiptDialog extends StatelessWidget {
 
   Widget _meta(BuildContext context, Sale sale) {
     final scheme = Theme.of(context).colorScheme;
-    final receipt = sale.transactionId.length > 8
-        ? sale.transactionId.substring(0, 8).toUpperCase()
-        : sale.transactionId;
+    final receipt = receiptCode(sale.transactionId);
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -203,7 +212,15 @@ class ReceiptDialog extends StatelessWidget {
         children: [
           row('Subtotal', sale.subtotal),
           if (sale.discount > 0) row('Discount', -sale.discount, color: AppTokens.brandSuccess),
-          if (sale.tax > 0) row('Tax', sale.tax),
+          if (sale.tax > 0)
+            row(
+              taxLineLabel(
+                netOfGoods: sale.subtotal - sale.discount,
+                tax: sale.tax,
+                settings: settings,
+              ),
+              sale.tax,
+            ),
           if (sale.storeCreditUsed > 0)
             row('Store credit', -sale.storeCreditUsed, color: scheme.primary),
           Divider(color: scheme.outlineVariant, height: 18),
@@ -328,13 +345,18 @@ class _HeaderBanner extends StatelessWidget {
   }
 }
 
-class _Actions extends StatelessWidget {
-  const _Actions({required this.sale, required this.settings});
+class _Actions extends ConsumerWidget {
+  const _Actions({
+    required this.sale,
+    required this.settings,
+    this.attendedBy,
+  });
   final Sale sale;
   final StoreSettings settings;
+  final String? attendedBy;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(AppTokens.s4),
@@ -358,8 +380,13 @@ class _Actions extends StatelessWidget {
               icon: const Icon(Icons.print_rounded, size: 18),
               label: const Text('Print receipt'),
               onPressed: () async {
-                final doc = await buildReceiptPdf(sale, settings);
-                await Printing.layoutPdf(onLayout: (_) async => doc.save());
+                final messenger = ScaffoldMessenger.of(context);
+                final printer = ref.read(receiptPrinterProvider);
+                try {
+                  await printer.printReceipt(sale, settings, attendedBy: attendedBy);
+                } on PrintFailure catch (e) {
+                  messenger.showSnackBar(SnackBar(content: Text(e.message)));
+                }
               },
             ),
           ),

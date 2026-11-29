@@ -21,12 +21,17 @@ class AuthRepository {
     if (res is! Map) {
       throw ApiException(null, 'Unexpected login response');
     }
-    final token = res['token']?.toString();
-    final userJson = res['user'];
-    if (token == null || token.isEmpty || userJson is! Map) {
+    final map = Map<String, dynamic>.from(res);
+    final token = map['token']?.toString();
+    if (token == null || token.isEmpty) {
       throw ApiException(null, 'Invalid login response');
     }
-    final user = AppUser.fromJson(Map<String, dynamic>.from(userJson));
+    // The backend returns a flattened camelCase user with `token` embedded
+    // (same shape as /auth/google). Tolerate a nested {token, user} too.
+    final userJson = map['user'] is Map
+        ? Map<String, dynamic>.from(map['user'] as Map)
+        : map;
+    final user = AppUser.fromJson(userJson);
     await store.writeToken(token);
     await store.writeUserJson(jsonEncode(user.toJson()));
     return AuthSession(user: user, token: token);
@@ -57,7 +62,7 @@ class AuthRepository {
 
   /// Register a new account. The backend creates the user (role: staff) and
   /// emails a verification OTP — it does NOT return a session, so the caller
-  /// must prompt the user to verify, then sign in. Throws [ApiException] on
+  /// must collect the OTP via [verifyRegistration]. Throws [ApiException] on
   /// failure (e.g. 409 user already exists).
   Future<void> register({
     required String name,
@@ -69,6 +74,20 @@ class AuthRepository {
       'email': email,
       'password': password,
     });
+  }
+
+  /// Confirm the email OTP, then sign in. The verify endpoint returns no token,
+  /// so we follow it with a normal login to obtain the session.
+  Future<AuthSession> verifyRegistration({
+    required String email,
+    required String emailOtp,
+    required String password,
+  }) async {
+    await api.post('/auth/verify-registration', body: {
+      'email': email,
+      'emailOtp': emailOtp,
+    });
+    return login(email: email, password: password);
   }
 
   Future<AuthSession?> restoreSession() async {
@@ -90,6 +109,14 @@ class AuthRepository {
       throw ApiException(null, 'Unexpected /auth/me response');
     }
     return AppUser.fromJson(Map<String, dynamic>.from(res));
+  }
+
+  /// Re-fetch the current user (incl. subscription fields) and refresh the
+  /// cached copy so offline access decisions use the latest known state.
+  Future<AppUser> refreshMe() async {
+    final user = await fetchMe();
+    await store.writeUserJson(jsonEncode(user.toJson()));
+    return user;
   }
 
   Future<void> logout() => store.clearAuth();

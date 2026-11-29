@@ -1,46 +1,67 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/receipt_printer.dart';
 import 'data/db/app_database.dart';
 import 'data/repositories/categories_repository.dart';
 import 'data/repositories/customers_repository.dart';
+import 'data/repositories/expenses_repository.dart';
 import 'data/repositories/products_repository.dart';
 import 'data/repositories/returns_repository.dart';
 import 'data/repositories/sales_repository.dart';
 import 'data/repositories/settings_repository.dart';
 import 'data/repositories/stock_take_repository.dart';
+import 'data/repositories/tabs_repository.dart';
 import 'data/services/ai_service.dart';
 import 'data/sync/sync_engine.dart';
 import 'features/auth/auth_controller.dart';
 
+/// The local cache, scoped to the signed-in store.
+///
+/// None of the cached tables carry a store id, so the file itself is the tenant
+/// boundary. Watching the active store means a switch tears this database down
+/// and opens the incoming store's own file, rebuilding every repository below
+/// with it — without this, a till that had signed into two stores showed the
+/// first store's customers and open invoices to the second.
 final Provider<AppDatabase> appDatabaseProvider = Provider<AppDatabase>((ref) {
-  final db = AppDatabase();
+  final storeId = ref.watch(
+    authStateProvider.select((s) => s.session?.user.currentStoreId),
+  );
+  final db = AppDatabase(storeId: storeId);
   ref.onDispose(db.close);
   return db;
 });
 
 final Provider<ProductsRepository> productsRepositoryProvider =
     Provider<ProductsRepository>((ref) {
-  return ProductsRepository(
-    api: ref.watch(apiClientProvider),
-    db: ref.watch(appDatabaseProvider),
-  );
-});
+      return ProductsRepository(
+        api: ref.watch(apiClientProvider),
+        db: ref.watch(appDatabaseProvider),
+      );
+    });
+
+final Provider<ExpensesRepository> expensesRepositoryProvider =
+    Provider<ExpensesRepository>((ref) {
+      return ExpensesRepository(
+        api: ref.watch(apiClientProvider),
+        db: ref.watch(appDatabaseProvider),
+      );
+    });
 
 final Provider<CustomersRepository> customersRepositoryProvider =
     Provider<CustomersRepository>((ref) {
-  return CustomersRepository(
-    api: ref.watch(apiClientProvider),
-    db: ref.watch(appDatabaseProvider),
-  );
-});
+      return CustomersRepository(
+        api: ref.watch(apiClientProvider),
+        db: ref.watch(appDatabaseProvider),
+      );
+    });
 
 final Provider<CategoriesRepository> categoriesRepositoryProvider =
     Provider<CategoriesRepository>((ref) {
-  return CategoriesRepository(
-    api: ref.watch(apiClientProvider),
-    db: ref.watch(appDatabaseProvider),
-  );
-});
+      return CategoriesRepository(
+        api: ref.watch(apiClientProvider),
+        db: ref.watch(appDatabaseProvider),
+      );
+    });
 
 final Provider<AiService> aiServiceProvider = Provider<AiService>((ref) {
   return AiService(api: ref.watch(apiClientProvider));
@@ -48,35 +69,47 @@ final Provider<AiService> aiServiceProvider = Provider<AiService>((ref) {
 
 final Provider<StockTakeRepository> stockTakeRepositoryProvider =
     Provider<StockTakeRepository>((ref) {
-  return StockTakeRepository(
-    db: ref.watch(appDatabaseProvider),
-    products: ref.watch(productsRepositoryProvider),
-  );
-});
+      return StockTakeRepository(
+        db: ref.watch(appDatabaseProvider),
+        products: ref.watch(productsRepositoryProvider),
+      );
+    });
+
+/// Open bills (restaurants, bars, cafes).
+///
+/// No database here on purpose: a bill is shared between the tills on the
+/// floor, so it is read from and written to the server directly rather than
+/// cached and queued. See TabsRepository for why.
+final Provider<TabsRepository> tabsRepositoryProvider =
+    Provider<TabsRepository>((ref) {
+      return TabsRepository(api: ref.watch(apiClientProvider));
+    });
 
 final Provider<SettingsRepository> settingsRepositoryProvider =
     Provider<SettingsRepository>((ref) {
-  return SettingsRepository(
-    api: ref.watch(apiClientProvider),
-    db: ref.watch(appDatabaseProvider),
-  );
-});
+      return SettingsRepository(
+        api: ref.watch(apiClientProvider),
+        db: ref.watch(appDatabaseProvider),
+      );
+    });
 
-final Provider<SalesRepository> salesRepositoryProvider = Provider<SalesRepository>((ref) {
-  return SalesRepository(
-    api: ref.watch(apiClientProvider),
-    db: ref.watch(appDatabaseProvider),
-    products: ref.watch(productsRepositoryProvider),
-  );
-});
+final Provider<SalesRepository> salesRepositoryProvider =
+    Provider<SalesRepository>((ref) {
+      return SalesRepository(
+        api: ref.watch(apiClientProvider),
+        db: ref.watch(appDatabaseProvider),
+        products: ref.watch(productsRepositoryProvider),
+      );
+    });
 
-final Provider<ReturnsRepository> returnsRepositoryProvider = Provider<ReturnsRepository>((ref) {
-  return ReturnsRepository(
-    api: ref.watch(apiClientProvider),
-    db: ref.watch(appDatabaseProvider),
-    products: ref.watch(productsRepositoryProvider),
-  );
-});
+final Provider<ReturnsRepository> returnsRepositoryProvider =
+    Provider<ReturnsRepository>((ref) {
+      return ReturnsRepository(
+        api: ref.watch(apiClientProvider),
+        db: ref.watch(appDatabaseProvider),
+        products: ref.watch(productsRepositoryProvider),
+      );
+    });
 
 final Provider<SyncEngine> syncEngineProvider = Provider<SyncEngine>((ref) {
   final engine = SyncEngine(
@@ -87,7 +120,14 @@ final Provider<SyncEngine> syncEngineProvider = Provider<SyncEngine>((ref) {
   return engine;
 });
 
-final StreamProvider<SyncStatus> syncStatusProvider = StreamProvider<SyncStatus>((ref) {
-  final engine = ref.watch(syncEngineProvider);
-  return engine.status;
+/// The counter's receipt printer. Per-machine, so it reads the local prefs
+/// rather than anything store-scoped.
+final Provider<ReceiptPrinter> receiptPrinterProvider = Provider<ReceiptPrinter>((ref) {
+  return ReceiptPrinter(ref.watch(appPrefsProvider));
 });
+
+final StreamProvider<SyncStatus> syncStatusProvider =
+    StreamProvider<SyncStatus>((ref) {
+      final engine = ref.watch(syncEngineProvider);
+      return engine.status;
+    });

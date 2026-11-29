@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/app_prefs.dart';
+import '../../core/branding.dart';
 import '../../core/config.dart';
 import '../../core/theme.dart';
 import 'auth_controller.dart';
@@ -125,16 +128,7 @@ class _BrandPanel extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-                        border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
-                      ),
-                      child: const Icon(Icons.point_of_sale, color: Colors.white, size: 22),
-                    ),
+                    const SalePilotLogo.icon(size: 44),
                     const SizedBox(width: 12),
                     const Text(
                       'SalePilot',
@@ -275,15 +269,7 @@ class _LoginForm extends ConsumerWidget {
               padding: const EdgeInsets.only(bottom: AppTokens.s6),
               child: Row(
                 children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: scheme.primary,
-                      borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-                    ),
-                    child: const Icon(Icons.point_of_sale, color: Colors.white, size: 20),
-                  ),
+                  const SalePilotLogo.icon(size: 40),
                   const SizedBox(width: 10),
                   Text(
                     AppConfig.appName,
@@ -421,41 +407,46 @@ class _LoginForm extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: AppTokens.s5),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: AppTokens.s3, vertical: AppTokens.s2),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-              border: Border.all(color: scheme.outlineVariant),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.dns_outlined, size: 14, color: scheme.onSurfaceVariant),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    apiBase,
-                    style: TextStyle(
-                      color: scheme.onSurfaceVariant,
-                      fontSize: 12,
-                      fontFamily: 'monospace',
+          // Server switcher is a developer affordance — production builds talk
+          // to the configured API only, so don't surface (or allow changing)
+          // the URL there.
+          if (!kReleaseMode) ...[
+            const SizedBox(height: AppTokens.s5),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: AppTokens.s3, vertical: AppTokens.s2),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(AppTokens.radiusSm),
+                border: Border.all(color: scheme.outlineVariant),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.dns_outlined, size: 14, color: scheme.onSurfaceVariant),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      apiBase,
+                      style: TextStyle(
+                        color: scheme.onSurfaceVariant,
+                        fontSize: 12,
+                        fontFamily: 'monospace',
+                      ),
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-                TextButton(
-                  onPressed: () => _showServerDialog(context, ref),
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    minimumSize: const Size(0, 28),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  TextButton(
+                    onPressed: () => _showServerDialog(context, ref),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text('Change', style: TextStyle(fontSize: 12)),
                   ),
-                  child: const Text('Change', style: TextStyle(fontSize: 12)),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -498,7 +489,10 @@ class _LoginForm extends ConsumerWidget {
       ),
     );
     if (result != null && result.isNotEmpty) {
-      ref.read(apiBaseUrlProvider.notifier).state = result;
+      final normalized = AppPrefs.normalizeApiBaseUrl(result);
+      ref.read(apiBaseUrlProvider.notifier).state = normalized;
+      // Persist so the chosen server survives an app restart.
+      await ref.read(appPrefsProvider).setApiBaseUrl(normalized);
     }
   }
 }

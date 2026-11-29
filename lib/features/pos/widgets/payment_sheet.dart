@@ -75,7 +75,7 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
     final blocker = ref.watch(chargeBlockerProvider);
 
     final methods = widget.settings.effectiveMethods;
-    final isCash = (paymentMethod ?? '').toLowerCase().contains('cash');
+    final isCash = widget.settings.isCashMethod(paymentMethod);
     final changeDue =
         (cashReceived - totals.total).clamp(0, double.infinity).toDouble();
     final cashShort = isCash && cashReceived > 0 && cashReceived < totals.total;

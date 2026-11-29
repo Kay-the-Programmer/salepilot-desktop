@@ -9,6 +9,9 @@ import '../models/product.dart';
 
 const _uuid = Uuid();
 
+/// settings_kv key holding the timestamp of the last successful catalog pull.
+const kLastCatalogPullKey = 'sync:products:last_pull_at';
+
 class ProductsRepository {
   ProductsRepository({required this.api, required this.db});
   final ApiClient api;
@@ -38,11 +41,38 @@ class ProductsRepository {
     return row == null ? null : _toModel(row);
   }
 
-  /// Pull full catalog from server, replace local cache.
-  Future<int> pullFromServer() async {
+  /// Refresh the catalog from the server. Returns the number of products the
+  /// server sent.
+  ///
+  /// Reconciling, not replacing: rows the server sent are upserted, rows it no
+  /// longer has are removed, and anything with an un-pushed local change is left
+  /// alone (its local value is newer than the server's). The old clear-and-
+  /// replace had to be skipped entirely whenever *any* product mutation was
+  /// queued, which meant one stuck adjustment froze the whole catalog; and it
+  /// blanked the list mid-refresh, so the grid flickered on every pull.
+  ///
+  /// Concurrent callers share one request — the POS, the inventory screen and
+  /// the background refresh all land on the same in-flight future.
+  Future<int> pullFromServer() {
+    return _inFlightPull ??= _pullFromServer().whenComplete(() {
+      _inFlightPull = null;
+    });
+  }
+
+  Future<int>? _inFlightPull;
+
+  Future<int> _pullFromServer() async {
     final res = await api.get('/products');
-    final list = _extractList(res);
-    final rows = list.map((j) {
+    final list = _requireList(res);
+    // Locally-modified products are excluded from the write-back so an
+    // optimistic edit isn't visibly reverted while its push is still queued.
+    final pending = await db.pendingMutatedProductIds();
+    final serverIds = <String>{};
+    final rows = list.where((j) {
+      final id = (j is Map ? j['id'] : null)?.toString() ?? '';
+      if (id.isNotEmpty) serverIds.add(id);
+      return !pending.contains(id);
+    }).map((j) {
       final p = Product.fromJson(Map<String, dynamic>.from(j as Map));
       return ProductsCompanion.insert(
         id: p.id,
@@ -61,14 +91,24 @@ class ProductsRepository {
         reorderPoint: Value(p.reorderPoint),
         unitsPerBox: Value(p.unitsPerBox),
         boxCost: Value(p.boxCost),
-        updatedAt: Value(p.updatedAt),
+        trackStock: Value(p.trackStock),
+        taxClass: Value(p.taxClass),
       );
     }).toList();
     await db.transaction(() async {
-      await db.clearProducts();
       await db.upsertProducts(rows);
+      await db.deleteProductsAbsentFrom(serverIds, keepIds: pending);
     });
-    return rows.length;
+    await db.setSetting(kLastCatalogPullKey,
+        DateTime.now().toUtc().toIso8601String());
+    return serverIds.length;
+  }
+
+  /// When the catalog last came back from the server (ISO-8601 UTC), or null if
+  /// it never has on this device.
+  Future<DateTime?> lastCatalogPull() async {
+    final raw = await db.getSetting(kLastCatalogPullKey);
+    return raw == null ? null : DateTime.tryParse(raw)?.toLocal();
   }
 
   /// Decrement local stock immediately after a sale; server reconciles later.
@@ -113,6 +153,20 @@ class ProductsRepository {
 
   bool _isServerSynced(String id) => !id.startsWith('local-');
   int get _now => DateTime.now().millisecondsSinceEpoch;
+
+  /// Enqueue a server mutation with a fresh idempotency key so a retry after a
+  /// lost response can be deduped by the backend.
+  Future<void> _enqueue(String endpoint, String method, String bodyJson,
+      {String? refKey}) {
+    return db.enqueueSync(SyncQueueCompanion.insert(
+      endpoint: endpoint,
+      method: Value(method),
+      bodyJson: bodyJson,
+      refKey: Value(refKey),
+      idempotencyKey: Value(_uuid.v4()),
+      createdAt: _now,
+    ));
+  }
 
   /// Create a product. Online-first: a successful POST returns the canonical
   /// server row (real id). Offline/error: create a `local-*` row and queue the
@@ -176,12 +230,10 @@ class ProductsRepository {
     } on ApiException {
       final product = local('local-${_uuid.v4()}');
       await _upsertLocal(product);
-      await db.enqueueSync(SyncQueueCompanion.insert(
-        endpoint: '/products',
-        method: const Value('POST'),
-        bodyJson: jsonEncode(body),
-        createdAt: _now,
-      ));
+      // refKey lets the engine (a) hold back mutations queued against this
+      // product until the create lands, and (b) adopt the server-assigned id.
+      await _enqueue('/products', 'POST', jsonEncode(body),
+          refKey: 'product:${product.id}');
       return product;
     }
   }
@@ -232,15 +284,10 @@ class ProductsRepository {
         'description': description,
         'unitOfMeasure': unitOfMeasure,
         if (categoryId.present) 'categoryId': categoryId.value,
-        if (unitsPerBox.present) 'unitsPerBox': unitsPerBox.value,
-        if (boxCost.present) 'boxCost': boxCost.value,
+        if (unitsPerBox.present) 'unitsPerCarton': unitsPerBox.value,
+        if (boxCost.present) 'cartonPrice': boxCost.value,
       };
-      await db.enqueueSync(SyncQueueCompanion.insert(
-        endpoint: '/products/$productId',
-        method: const Value('PUT'),
-        bodyJson: jsonEncode(body),
-        createdAt: _now,
-      ));
+      await _enqueue('/products/$productId', 'PUT', jsonEncode(body));
     }
   }
 
@@ -249,12 +296,11 @@ class ProductsRepository {
     final status = archived ? 'archived' : 'active';
     await db.updateProductRow(productId, ProductsCompanion(status: Value(status)));
     if (_isServerSynced(productId)) {
-      await db.enqueueSync(SyncQueueCompanion.insert(
-        endpoint: '/products/$productId/archive',
-        method: const Value('PATCH'),
-        bodyJson: jsonEncode({'targetStatus': status}),
-        createdAt: _now,
-      ));
+      await _enqueue(
+        '/products/$productId/archive',
+        'PATCH',
+        jsonEncode({'targetStatus': status}),
+      );
     }
   }
 
@@ -262,12 +308,7 @@ class ProductsRepository {
   Future<void> deleteProduct(String productId) async {
     await db.deleteProductById(productId);
     if (_isServerSynced(productId)) {
-      await db.enqueueSync(SyncQueueCompanion.insert(
-        endpoint: '/products/$productId',
-        method: const Value('DELETE'),
-        bodyJson: '',
-        createdAt: _now,
-      ));
+      await _enqueue('/products/$productId', 'DELETE', '');
     }
   }
 
@@ -287,14 +328,13 @@ class ProductsRepository {
       next: newAbsoluteStock,
       reason: reason,
     );
-    if (_isServerSynced(productId)) {
-      await db.enqueueSync(SyncQueueCompanion.insert(
-        endpoint: '/products/$productId/stock',
-        method: const Value('PATCH'),
-        bodyJson: jsonEncode({'newQuantity': newAbsoluteStock, 'reason': reason}),
-        createdAt: _now,
-      ));
-    }
+    // Queued even for a `local-*` product: the engine holds the entry until the
+    // product's create lands, then rewrites the endpoint to the server id.
+    await _enqueue(
+      '/products/$productId/stock',
+      'PATCH',
+      jsonEncode({'newQuantity': newAbsoluteStock, 'reason': reason, 'mode': 'absolute'}),
+    );
   }
 
   /// Receive a shipment: add `boxesReceived * unitsPerBox` units, remember the
@@ -321,16 +361,13 @@ class ProductsRepository {
       productName: product.name,
       previous: product.stock,
       next: newStock,
-      reason: (note == null || note.isEmpty) ? 'Received shipment' : 'Received: $note',
+      reason: (note == null || note.isEmpty) ? 'Received stock' : 'Received: $note',
     );
-    if (_isServerSynced(product.id)) {
-      await db.enqueueSync(SyncQueueCompanion.insert(
-        endpoint: '/products/${product.id}/stock',
-        method: const Value('PATCH'),
-        bodyJson: jsonEncode({'newQuantity': newStock, 'reason': 'Received shipment'}),
-        createdAt: _now,
-      ));
-    }
+    await _enqueue(
+      '/products/${product.id}/stock',
+      'PATCH',
+      jsonEncode({'newQuantity': newStock, 'reason': 'Received stock', 'mode': 'absolute'}),
+    );
   }
 
   Future<void> _logMovement({
@@ -370,7 +407,8 @@ class ProductsRepository {
           reorderPoint: Value(p.reorderPoint),
           unitsPerBox: Value(p.unitsPerBox),
           boxCost: Value(p.boxCost),
-          updatedAt: Value(p.updatedAt),
+          trackStock: Value(p.trackStock),
+        taxClass: Value(p.taxClass),
         ),
       ]);
 
@@ -402,6 +440,8 @@ class ProductsRepository {
         reorderPoint: row.reorderPoint,
         unitsPerBox: row.unitsPerBox,
         boxCost: row.boxCost,
+        trackStock: row.trackStock,
+        taxClass: row.taxClass,
         updatedAt: row.updatedAt,
       );
 
@@ -414,9 +454,13 @@ class ProductsRepository {
   }
 }
 
-List _extractList(dynamic res) {
+/// Extracts the product array from any of the response shapes the API uses.
+/// Refuses to interpret an unrecognized payload as an empty collection: a pull
+/// reconciles deletions, so "I didn't understand the response" must never be
+/// mistaken for "the store has no products".
+List _requireList(dynamic res) {
   if (res is List) return res;
   if (res is Map && res['data'] is List) return res['data'] as List;
   if (res is Map && res['products'] is List) return res['products'] as List;
-  return const [];
+  throw ApiException(null, 'Unexpected response shape from the server');
 }

@@ -87,11 +87,19 @@ class InventoryStats {
     required this.lowStock,
     required this.outOfStock,
     required this.totalStockValue,
+    required this.totalRetailValue,
   });
   final int total;
   final int lowStock;
   final int outOfStock;
+
+  /// Stock at cost — what the books carry the inventory at.
   final double totalStockValue;
+
+  /// Stock at selling price — what it brings in if it all sells.
+  final double totalRetailValue;
+
+  double get potentialProfit => totalRetailValue - totalStockValue;
 }
 
 final inventoryStatsProvider = StreamProvider<InventoryStats>((ref) {
@@ -100,19 +108,26 @@ final inventoryStatsProvider = StreamProvider<InventoryStats>((ref) {
     int low = 0;
     int out = 0;
     double value = 0;
+    double retail = 0;
     for (final p in products) {
       if (p.stock <= 0) {
         out++;
       } else if (p.reorderPoint != null && p.stock <= p.reorderPoint!) {
         low++;
       }
-      value += (p.costPrice ?? p.price) * p.stock;
+      // Stock at COST, matching dashboard_controller and the server's
+      // `SUM(stock * cost_price)`. Falling back to the retail price valued
+      // stock at what it might sell for, so this card disagreed with the
+      // dashboard on the next screen over.
+      value += (p.costPrice ?? 0) * p.stock;
+      retail += p.price * p.stock;
     }
     return InventoryStats(
       total: products.length,
       lowStock: low,
       outOfStock: out,
       totalStockValue: value,
+      totalRetailValue: retail,
     );
   });
 });
@@ -128,4 +143,14 @@ final pendingStockAdjustmentsProvider = StreamProvider<int>((ref) {
     final all = await db.dueSyncEntries(now: 1 << 62, limit: 1000);
     return all.where((e) => e.endpoint.startsWith('/products/')).length;
   });
+});
+
+/// Product mutations parked in the dead-letter — adjustments the operator
+/// believes are saved but that the server never accepted. These are invisible
+/// to [pendingStockAdjustmentsProvider] (which only counts live entries), so
+/// the Inventory bar shows them separately with a retry action.
+final failedStockAdjustmentsProvider = StreamProvider<int>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  return Stream.periodic(const Duration(seconds: 3), (_) => null)
+      .asyncMap((_) => db.failedProductMutationCount());
 });

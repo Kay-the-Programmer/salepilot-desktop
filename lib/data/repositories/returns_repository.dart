@@ -56,6 +56,7 @@ class ReturnsRepository {
     required double taxRefund,
     required String refundMethod,
     DateTime? when,
+    String? overrideId,
   }) async {
     final ts = (when ?? DateTime.now()).toUtc().toIso8601String();
     final subtotal = items.fold<double>(0, (s, i) => s + i.lineRefund);
@@ -69,13 +70,18 @@ class ReturnsRepository {
       taxAmount: taxRefund,
       refundAmount: refundTotal,
       refundMethod: refundMethod,
+      overrideId: overrideId,
     );
 
     await db.transaction(() async {
       // 1) Mark the original sale as returned (full/partial) in the local cache.
       final newPayload = _annotateSaleWithReturn(originalSale, record);
       final originalRefund = (originalSale.toJson()['totalRefunded'] as num? ?? 0).toDouble();
-      final isFully = (originalRefund + refundTotal) >= originalSale.total - 1e-6;
+      // Against the CHARGED total: `total` has had prior refunds netted out
+      // of it by the server, so a second return would look like it had
+      // cleared the sale when it had not.
+      final isFully =
+          (originalRefund + refundTotal) >= originalSale.chargedTotal - 1e-6;
       await db.customUpdate(
         'UPDATE sales SET payload_json = ? WHERE transaction_id = ?',
         variables: [
@@ -89,6 +95,7 @@ class ReturnsRepository {
         endpoint: '/returns',
         bodyJson: jsonEncode(record.toJson()),
         refKey: Value('return-${record.id}'),
+        idempotencyKey: Value(record.id),
         createdAt: DateTime.now().millisecondsSinceEpoch,
       ));
       // (Surface to logger: which sale this affects.)
@@ -112,8 +119,10 @@ class ReturnsRepository {
     final prevRefund = (json['totalRefunded'] as num? ?? 0).toDouble();
     final newRefund = prevRefund + r.refundAmount;
     json['totalRefunded'] = newRefund;
-    json['originalTotal'] ??= sale.total;
-    json['refundStatus'] = newRefund >= sale.total - 1e-6 ? 'fully_refunded' : 'partially_refunded';
+    json['originalTotal'] ??= sale.chargedTotal;
+    json['refundStatus'] = newRefund >= sale.chargedTotal - 1e-6
+        ? 'fully_refunded'
+        : 'partially_refunded';
     return jsonEncode(json);
   }
 

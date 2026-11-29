@@ -1,0 +1,7 @@
+{
+  "API_BASE_URL": "https://your-backend.example.com/api",
+  "BILLING_URL": "https://your-web-app.example.com/billing",
+  "GOOGLE_OAUTH_CLIENT_ID": "REPLACE_WITH_DESKTOP_CLIENT_ID.apps.googleusercontent.com",
+  "GOOGLE_OAUTH_CLIENT_SECRET": "REPLACE_WITH_DESKTOP_CLIENT_SECRET",
+  "FIREBASE_API_KEY": "AIzaSyBqcS-rap5P5jRl7nhfdESKWEJtZb4Zy8c"
+}

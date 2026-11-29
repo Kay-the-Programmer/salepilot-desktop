@@ -106,8 +106,14 @@ class _ProductCardState extends State<_ProductCard> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final product = widget.product;
-    final lowStock = product.reorderPoint != null && product.stock <= product.reorderPoint!;
-    final outOfStock = product.stock <= 0;
+    // A made-to-order item (a restaurant's food) holds no stock, so it is
+    // never low and never out: greying out the whole menu because a figure
+    // nobody maintains reads zero would stop the kitchen selling what it is
+    // plainly cooking.
+    final counted = product.trackStock;
+    final lowStock =
+        counted && product.reorderPoint != null && product.stock <= product.reorderPoint!;
+    final outOfStock = counted && product.stock <= 0;
     final inCart = (widget.quantityInCart ?? 0) > 0;
 
     final borderColor = inCart
@@ -274,7 +280,7 @@ class _ProductCardState extends State<_ProductCard> {
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
-                      _stockBadge(scheme, product, outOfStock, lowStock),
+                      _stockBadge(scheme, product, outOfStock, lowStock, counted),
                     ],
                   ),
                 ],
@@ -286,8 +292,34 @@ class _ProductCardState extends State<_ProductCard> {
     );
   }
 
-  Widget _stockBadge(ColorScheme scheme, Product product, bool out, bool low) {
+  Widget _stockBadge(
+    ColorScheme scheme,
+    Product product,
+    bool out,
+    bool low,
+    bool counted,
+  ) {
     if (out) return const SizedBox.shrink();
+    // Nothing to count, so no figure to show — but say which kind of item it
+    // is, or the tile shows a blank where every other one has a number and the
+    // cashier wonders what is missing.
+    if (!counted) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          'Made to order',
+          style: TextStyle(
+            color: scheme.onSurfaceVariant,
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      );
+    }
     final color = low ? AppTokens.brandWarning : scheme.onSurfaceVariant;
     final bg = low
         ? AppTokens.brandWarning.withValues(alpha: 0.12)

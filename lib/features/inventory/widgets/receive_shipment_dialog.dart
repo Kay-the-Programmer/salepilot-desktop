@@ -121,7 +121,7 @@ class _ReceiveShipmentDialogState
           SnackBar(
             content: Text(
               'Received ${_fmt(_totalUnits)} items '
-              '($_cartons box${_cartons == 1 ? '' : 'es'}) of '
+              '($_cartons carton${_cartons == 1 ? '' : 's'}) of '
               '"${widget.product.name}"',
             ),
           ),
@@ -171,7 +171,7 @@ class _ReceiveShipmentDialogState
                   _sectionLabel('QUANTITY', scheme),
                   const SizedBox(height: 4),
                   Text(
-                    'Stock will increase by  boxes × items per box.',
+                    'Stock will increase by cartons × units per carton.',
                     style: TextStyle(
                       color: scheme.onSurfaceVariant,
                       fontSize: 11.5,
@@ -184,7 +184,7 @@ class _ReceiveShipmentDialogState
                     children: [
                       Expanded(
                         child: _numberField(
-                          label: 'Boxes received',
+                          label: 'Cartons received',
                           controller: _cartonsCtrl,
                           allowDecimal: false,
                           hint: 'e.g. 4',
@@ -202,7 +202,7 @@ class _ReceiveShipmentDialogState
                       const SizedBox(width: AppTokens.s2),
                       Expanded(
                         child: _numberField(
-                          label: 'Items per box',
+                          label: 'Units per carton',
                           controller: _unitsPerCartonCtrl,
                           allowDecimal: true,
                           hint: 'e.g. 24',
@@ -221,7 +221,7 @@ class _ReceiveShipmentDialogState
                       Expanded(
                         child: _resultField(
                           scheme,
-                          label: 'Total units',
+                          label: 'Total stock added',
                           value: _totalUnits > 0 ? _fmt(_totalUnits) : '—',
                         ),
                       ),
@@ -234,7 +234,7 @@ class _ReceiveShipmentDialogState
                     children: [
                       Expanded(
                         child: _numberField(
-                          label: 'Cost per box',
+                          label: 'Carton price',
                           controller: _cartonCostCtrl,
                           allowDecimal: true,
                           hint: '0.00',
@@ -305,7 +305,7 @@ class _ReceiveShipmentDialogState
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'RECEIVE SHIPMENT',
+                  'RECEIVE STOCK',
                   style: TextStyle(
                     color: scheme.onSurfaceVariant,
                     fontSize: 10,
@@ -607,7 +607,7 @@ class _ReceiveShipmentDialogState
                     ),
                   )
                 : const Icon(Icons.check_rounded, size: 16),
-            label: const Text('Receive shipment'),
+            label: const Text('Receive stock'),
             style: FilledButton.styleFrom(
               backgroundColor: AppTokens.brandSuccess,
               foregroundColor: Colors.white,

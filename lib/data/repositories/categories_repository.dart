@@ -14,32 +14,31 @@ class CategoriesRepository {
 
   Stream<List<Category>> watchAll() => db.watchCategories().map(
         (rows) => rows
-            .map((r) => Category(
-                  id: r.id,
-                  name: r.name,
-                  parentId: r.parentId,
-                ))
+            .map(_toModel)
             .toList(),
       );
 
   Future<List<Category>> listAll() async {
     final rows = await db.allCategories();
-    return rows
-        .map((r) => Category(id: r.id, name: r.name, parentId: r.parentId))
-        .toList();
+    return rows.map(_toModel).toList();
   }
 
   Future<Category?> findById(String id) async {
     final rows = await db.allCategories();
     for (final r in rows) {
-      if (r.id == id) {
-        return Category(id: r.id, name: r.name, parentId: r.parentId);
-      }
+      if (r.id == id) return _toModel(r);
     }
     return null;
   }
 
-  Future<int> pullFromServer() async {
+  /// Concurrent callers share one request (see ProductsRepository.pullFromServer).
+  Future<int> pullFromServer() {
+    return _inFlight ??= _pull().whenComplete(() => _inFlight = null);
+  }
+
+  Future<int>? _inFlight;
+
+  Future<int> _pull() async {
     final res = await api.get('/categories');
     final list = res is List
         ? res
@@ -52,6 +51,10 @@ class CategoriesRepository {
         id: c.id,
         name: c.name,
         parentId: Value(c.parentId),
+        // Menu order, so a restaurant's sections render the way the owner
+        // arranged them on the web rather than alphabetically.
+        sortOrder: Value(c.sortOrder),
+        isHidden: Value(c.isHidden),
       );
     }).toList();
     await db.upsertCategories(rows);
@@ -89,4 +92,14 @@ class CategoriesRepository {
       return Category(id: localId, name: name);
     }
   }
+
+  /// One place that turns a stored row into a model, so the menu-ordering
+  /// fields cannot be dropped by one read path and kept by another.
+  static Category _toModel(CategoryRow r) => Category(
+        id: r.id,
+        name: r.name,
+        parentId: r.parentId,
+        sortOrder: r.sortOrder,
+        isHidden: r.isHidden,
+      );
 }

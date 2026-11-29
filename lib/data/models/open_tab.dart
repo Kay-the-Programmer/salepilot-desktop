@@ -1,0 +1,114 @@
+/// Open bills (restaurants, bars, cafes).
+///
+/// Mirrors the server's /hospitality/tabs shape. Line `name` and `price` are
+/// SNAPSHOTS taken when the item was ordered, not a live read of the product —
+/// a menu reprice at seven o'clock must not rewrite the bill a table has been
+/// drinking against since five.
+class OpenTabItem {
+  OpenTabItem({
+    required this.id,
+    required this.name,
+    required this.price,
+    required this.quantity,
+    this.productId,
+    this.sku,
+    this.costPrice,
+    this.unitOfMeasure = 'unit',
+    this.taxClass,
+    this.trackStock = true,
+  });
+
+  final String id;
+  final String? productId;
+  final String name;
+  final String? sku;
+  final double price;
+  final double? costPrice;
+  final double quantity;
+  final String unitOfMeasure;
+  final String? taxClass;
+  final bool trackStock;
+
+  double get lineTotal => price * quantity;
+
+  static double _d(dynamic v) {
+    if (v == null) return 0;
+    if (v is num) return v.toDouble();
+    return double.tryParse(v.toString()) ?? 0;
+  }
+
+  factory OpenTabItem.fromJson(Map<String, dynamic> json) => OpenTabItem(
+        id: (json['id'] ?? '').toString(),
+        productId: json['productId']?.toString(),
+        name: (json['name'] ?? '').toString(),
+        sku: json['sku']?.toString(),
+        price: _d(json['price']),
+        costPrice: json['costPrice'] == null ? null : _d(json['costPrice']),
+        quantity: _d(json['quantity']),
+        unitOfMeasure: (json['unitOfMeasure'] ?? 'unit').toString(),
+        taxClass: json['taxClass']?.toString(),
+        trackStock: json['trackStock'] != false,
+      );
+}
+
+/// A bill that stays open while a table keeps ordering.
+///
+/// `status` carries the concurrency: 'settling' means another till has claimed
+/// this bill and is posting its sale, which is what stops two tills charging
+/// one table twice.
+class OpenTab {
+  OpenTab({
+    required this.id,
+    required this.label,
+    required this.status,
+    required this.openedAt,
+    required this.items,
+    required this.itemCount,
+    required this.subtotal,
+    this.openedByName,
+    this.note,
+    this.saleId,
+  });
+
+  final String id;
+  final String label;
+  final String status; // open | settling | closed | void
+  final String openedAt;
+  final String? openedByName;
+  final String? note;
+  final String? saleId;
+  final List<OpenTabItem> items;
+  final double itemCount;
+
+  /// Sum of the frozen line prices — a running figure for the bills list, not
+  /// a quote. Discounts and tax are the sale's business and are computed
+  /// server-side at payment.
+  final double subtotal;
+
+  bool get isOpen => status == 'open';
+  bool get isSettling => status == 'settling';
+
+  static double _d(dynamic v) {
+    if (v == null) return 0;
+    if (v is num) return v.toDouble();
+    return double.tryParse(v.toString()) ?? 0;
+  }
+
+  factory OpenTab.fromJson(Map<String, dynamic> json) {
+    final raw = json['items'];
+    return OpenTab(
+      id: (json['id'] ?? '').toString(),
+      label: (json['label'] ?? '').toString(),
+      status: (json['status'] ?? 'open').toString(),
+      openedAt: (json['openedAt'] ?? '').toString(),
+      openedByName: json['openedByName']?.toString(),
+      note: json['note']?.toString(),
+      saleId: json['saleId']?.toString(),
+      items: raw is List
+          ? raw.map((e) => OpenTabItem.fromJson(Map<String, dynamic>.from(e as Map))).toList()
+          : const [],
+      itemCount: _d(json['itemCount']),
+      subtotal: _d(json['subtotal']),
+    );
+  }
+}

@@ -30,6 +30,12 @@ dependencies:
   # Connectivity
   connectivity_plus: ^6.1.0
 
+  # Raw ESC/POS to thermal printers: win32 for the spooler's RAW datatype,
+  # ffi for the pointers it needs. Both were already present transitively;
+  # declared here because we now call them directly.
+  win32: ^5.15.0
+  ffi: ^2.1.0
+
   # Receipts
   pdf: ^3.11.1
   printing: ^5.13.4
@@ -38,8 +44,18 @@ dependencies:
   uuid: ^4.5.1
   intl: ^0.20.1
   window_manager: ^0.4.3
+  # Transitively present via window_manager; declared because main.dart fits the
+  # opening window to the display (see _initialWindowSize).
+  screen_retriever: ^0.2.0
   logger: ^2.5.0
   file_picker: ^8.1.2
+
+# path_provider_foundation >= 2.5 (iOS/macOS impl — never shipped by this
+# Windows app) pulls in `objective_c`, whose native-assets build hook breaks
+# `flutter build`/`flutter test` on machines whose SDK path contains a space.
+# Pin the last CocoaPods-based version to keep objective_c out of the graph.
+dependency_overrides:
+  path_provider_foundation: 2.4.1
 
 dev_dependencies:
   flutter_test:
@@ -52,6 +68,17 @@ dev_dependencies:
 
   # Windows installer
   msix: ^3.16.8
+
+  # App icon generation (Windows .ico)
+  flutter_launcher_icons: ^0.14.1
+
+# App icon — generate with: dart run flutter_launcher_icons
+flutter_launcher_icons:
+  image_path: "assets/salepilot_logo.png"
+  windows:
+    generate: true
+    image_path: "assets/salepilot_logo.png"
+    icon_size: 256
 
 flutter:
   uses-material-design: true
@@ -83,7 +110,7 @@ msix_config:
   msix_version: 1.0.0.0
   architecture: x64
   capabilities: internetClient, privateNetworkClientServer
-  logo_path: windows\runner\resources\app_icon.ico
+  logo_path: assets\salepilot_logo.png
   store: false
   output_path: build\msix
   output_name: SalePilotPOS

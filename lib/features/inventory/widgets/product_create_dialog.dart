@@ -326,7 +326,7 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
           children: [
             Expanded(
               child: _Field(
-                label: 'Sell price',
+                label: 'Selling price',
                 required: true,
                 child: TextFormField(
                   controller: _priceCtrl,

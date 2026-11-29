@@ -20,29 +20,21 @@ class CartPanel extends ConsumerWidget {
       return Expanded(
         child: Center(
           child: Padding(
-            padding: const EdgeInsets.all(AppTokens.s8),
+            padding: const EdgeInsets.all(AppTokens.s4),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 88,
-                  height: 88,
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerLow,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(Icons.shopping_cart_outlined, size: 40, color: scheme.outline),
-                ),
-                const SizedBox(height: AppTokens.s4),
+                Icon(Icons.shopping_cart_outlined, size: 32, color: scheme.outline),
+                const SizedBox(height: AppTokens.s2),
                 Text(
                   'Cart is empty',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
-                const SizedBox(height: AppTokens.s1),
+                const SizedBox(height: 4),
                 Text(
-                  'Scan a barcode, type to search,\nor tap a product to add it.',
+                  'Scan, search, or tap a product to add it.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13, height: 1.5),
+                  style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12, height: 1.4),
                 ),
               ],
             ),
@@ -52,13 +44,11 @@ class CartPanel extends ConsumerWidget {
     }
 
     return Expanded(
-      child: ListView.builder(
-        padding: const EdgeInsets.symmetric(horizontal: AppTokens.s3, vertical: AppTokens.s2),
+      child: ListView.separated(
+        padding: const EdgeInsets.symmetric(horizontal: AppTokens.s2, vertical: AppTokens.s1),
         itemCount: cart.items.length,
-        itemBuilder: (context, i) => Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: _CartItemRow(item: cart.items[i], settings: settings),
-        ),
+        separatorBuilder: (_, _) => Divider(height: 1, color: scheme.outlineVariant),
+        itemBuilder: (context, i) => _CartItemRow(item: cart.items[i], settings: settings),
       ),
     );
   }
@@ -74,13 +64,8 @@ class _CartItemRow extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final ctrl = ref.read(cartProvider.notifier);
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -92,46 +77,48 @@ class _CartItemRow extends ConsumerWidget {
                   item.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 1),
                 Text(
-                  '${formatCurrency(item.price, settings)} each',
+                  '${formatCurrency(item.price, settings)} ea',
                   style: TextStyle(
                     color: scheme.onSurfaceVariant,
-                    fontSize: 11,
+                    fontSize: 10.5,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           _QtyStepper(
             value: item.quantity,
             isWeighed: item.isWeighed,
             onDec: () => ctrl.decrement(item.productId),
             onInc: () => ctrl.increment(item.productId),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           SizedBox(
-            width: 72,
+            width: 64,
             child: Text(
               formatCurrency(item.lineTotal, settings),
               textAlign: TextAlign.end,
               style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                fontSize: 12.5,
                 color: scheme.onSurface,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.close, size: 16),
+            icon: const Icon(Icons.close, size: 14),
             color: scheme.onSurfaceVariant,
             tooltip: 'Remove',
             visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
             onPressed: () => ctrl.remove(item.productId),
           ),
         ],
@@ -156,31 +143,24 @@ class _QtyStepper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _stepperButton(scheme, Icons.remove, onDec),
-          SizedBox(
-            width: 32,
-            child: Text(
-              formatQuantity(value, isWeighed: isWeighed),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _stepperButton(scheme, Icons.remove, onDec),
+        SizedBox(
+          width: 24,
+          child: Text(
+            formatQuantity(value, isWeighed: isWeighed),
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
-          _stepperButton(scheme, Icons.add, onInc),
-        ],
-      ),
+        ),
+        _stepperButton(scheme, Icons.add, onInc),
+      ],
     );
   }
 
@@ -189,8 +169,8 @@ class _QtyStepper extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppTokens.radiusSm),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Icon(icon, size: 14, color: scheme.onSurfaceVariant),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+        child: Icon(icon, size: 13, color: scheme.onSurfaceVariant),
       ),
     );
   }

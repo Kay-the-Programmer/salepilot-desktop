@@ -13,6 +13,34 @@ ApiClient _fakeApi() => ApiClient(
     );
 
 void main() {
+  test('a sale carries the number taken at the till', () {
+    // The server attaches it to the selected customer, or find-or-creates one
+    // by number — which is how a customer taken down at a till with no
+    // connection still reaches Customers when the sale syncs.
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    final api = _fakeApi();
+    final repo = SalesRepository(
+      api: api,
+      db: db,
+      products: ProductsRepository(api: api, db: db),
+    );
+
+    final sale = repo.buildSale(
+      cart: const [],
+      subtotal: 0,
+      tax: 0,
+      discount: 0,
+      total: 0,
+      amountPaid: 0,
+      paymentStatus: 'paid',
+      customerName: 'Joseph Mwale',
+      customerPhone: '0966000111',
+    );
+
+    expect(sale.toJson()['customerPhone'], '0966000111');
+    expect(sale.toJson()['customerName'], 'Joseph Mwale');
+  });
+
   test('buildSale produces unique transaction IDs and ISO timestamps', () {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     final api = _fakeApi();

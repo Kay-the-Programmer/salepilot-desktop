@@ -1,3 +1,5 @@
+import '../../core/tax/tax_engine.dart';
+
 class Product {
   Product({
     required this.id,
@@ -16,8 +18,10 @@ class Product {
     this.reorderPoint,
     this.unitsPerBox,
     this.boxCost,
+    this.trackStock = true,
+    String taxClass = 'standard',
     this.updatedAt,
-  });
+  }) : taxClass = normalizeTaxClass(taxClass);
 
   final String id;
   final String name;
@@ -38,6 +42,22 @@ class Product {
   final int? unitsPerBox;
   /// Cost of one box/carton, used to derive per-unit cost on receiving.
   final double? boxCost;
+
+  /// Does this item hold stock?
+  ///
+  /// False for a restaurant's made-to-order food. Nothing to count means the
+  /// till must never refuse the sale on stock grounds, and the server will not
+  /// decrement anything when the sale lands. Defaults to true, so every
+  /// product that predates the field keeps counting.
+  final bool trackStock;
+
+  /// How this product is taxed: 'standard', 'zero' or 'exempt'.
+  ///
+  /// Zero-rated and exempt both attract no tax but are reported differently on
+  /// a VAT return, so they are kept apart rather than collapsed into one
+  /// "untaxed". Anything unrecognised is read as standard — the safe default is
+  /// to charge tax and be corrected, not to under-collect silently.
+  final String taxClass;
   final String? updatedAt;
 
   bool get isActive => status == 'active';
@@ -61,6 +81,8 @@ class Product {
     double? reorderPoint,
     int? unitsPerBox,
     double? boxCost,
+    bool? trackStock,
+    String? taxClass,
     String? updatedAt,
   }) {
     return Product(
@@ -80,6 +102,8 @@ class Product {
       reorderPoint: reorderPoint ?? this.reorderPoint,
       unitsPerBox: unitsPerBox ?? this.unitsPerBox,
       boxCost: boxCost ?? this.boxCost,
+      trackStock: trackStock ?? this.trackStock,
+      taxClass: taxClass ?? this.taxClass,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -94,6 +118,16 @@ class Product {
     if (v == null) return null;
     if (v is num) return v.toDouble();
     return double.tryParse(v.toString());
+  }
+
+  /// A flag as JSON actually arrives: a bool, or the string "false"/"0".
+  static bool _toBool(dynamic v, bool fallback) {
+    if (v == null) return fallback;
+    if (v is bool) return v;
+    final s = v.toString().trim().toLowerCase();
+    if (s == 'false' || s == '0' || s == 'no') return false;
+    if (s == 'true' || s == '1' || s == 'yes') return true;
+    return fallback;
   }
 
   static int? _toIntOrNull(dynamic v) {
@@ -120,8 +154,14 @@ class Product {
       imageUrls: imgs is List ? imgs.map((e) => e.toString()).toList() : const [],
       brand: json['brand']?.toString(),
       reorderPoint: _toDoubleOrNull(json['reorderPoint']),
-      unitsPerBox: _toIntOrNull(json['unitsPerBox']),
-      boxCost: _toDoubleOrNull(json['boxCost']),
+      // Server contract calls these unitsPerCarton / cartonPrice; the old
+      // desktop-only keys are kept as fallbacks for locally cached JSON.
+      unitsPerBox: _toIntOrNull(json['unitsPerCarton'] ?? json['unitsPerBox']),
+      boxCost: _toDoubleOrNull(json['cartonPrice'] ?? json['boxCost']),
+      // Absent means tracked. A till talking to a server that predates the
+      // field must not quietly switch stock control off for the whole catalog.
+      trackStock: _toBool(json['trackStock'] ?? json['track_stock'], true),
+      taxClass: '${json['taxClass'] ?? json['tax_class'] ?? 'standard'}',
       updatedAt: json['updatedAt']?.toString(),
     );
   }
@@ -141,8 +181,10 @@ class Product {
         'imageUrls': imageUrls,
         if (brand != null) 'brand': brand,
         if (reorderPoint != null) 'reorderPoint': reorderPoint,
-        if (unitsPerBox != null) 'unitsPerBox': unitsPerBox,
-        if (boxCost != null) 'boxCost': boxCost,
+        if (unitsPerBox != null) 'unitsPerCarton': unitsPerBox,
+        if (boxCost != null) 'cartonPrice': boxCost,
+        'trackStock': trackStock,
+        'taxClass': taxClass,
         if (updatedAt != null) 'updatedAt': updatedAt,
       };
 }

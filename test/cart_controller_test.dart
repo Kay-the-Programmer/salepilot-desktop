@@ -54,7 +54,7 @@ void main() {
     c.addProduct(p(price: 10, stock: 5)); // qty 1
     c.increment('p1'); // qty 2 -> subtotal 20
     c.setDiscount(5, DiscountType.amount);
-    c.setTaxRate(10); // 10%
+    c.setTaxConfig(ratePct: 10, pricesIncludeTax: false); // 10%, added on top
     var t = c.state.totals();
     expect(t.subtotal, 20);
     expect(t.discountAmount, 5);
@@ -88,5 +88,46 @@ void main() {
     c.addProduct(p(stock: 3));
     c.setQuantity('p1', 99);
     expect(c.state.items.first.quantity, 3);
+  });
+
+  group('the customer taken at the till', () {
+    test('attaching a customer brings their number onto the sale', () {
+      final c = CartController();
+      c.setCustomer(Customer(id: 'c1', name: 'Mary Banda', phone: '0977123456'));
+      expect(c.state.customerPhone, '0977123456');
+    });
+
+    test('a number taken at the counter stands on its own', () {
+      // What the capture dialog does for a customer saved with no connection:
+      // the local id means nothing to the server, so the NUMBER is what lets
+      // the server put the sale against the right record when it lands.
+      final c = CartController();
+      c.setCustomerPhone(' 0966 000 111 ');
+      expect(c.state.customerPhone, '0966 000 111');
+    });
+
+    test('taking the customer off the sale takes their number too', () {
+      final c = CartController();
+      c.setCustomer(Customer(id: 'c1', name: 'Mary Banda', phone: '0977123456'));
+      c.setCustomer(null);
+      expect(c.state.customer, isNull);
+      expect(c.state.customerPhone, isNull);
+    });
+
+    test('an empty number clears rather than storing blanks', () {
+      final c = CartController();
+      c.setCustomerPhone('0977123456');
+      c.setCustomerPhone('   ');
+      expect(c.state.customerPhone, isNull);
+    });
+
+    test('the next sale starts with nobody on it', () {
+      final c = CartController();
+      c.addProduct(p());
+      c.setCustomer(Customer(id: 'c1', name: 'Mary Banda', phone: '0977123456'));
+      c.clear();
+      expect(c.state.customer, isNull);
+      expect(c.state.customerPhone, isNull);
+    });
   });
 }

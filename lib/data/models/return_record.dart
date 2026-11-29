@@ -38,6 +38,7 @@ class ReturnRecord {
     required this.taxAmount,
     required this.refundAmount,
     required this.refundMethod,
+    this.overrideId,
   });
 
   final String id;
@@ -49,6 +50,10 @@ class ReturnRecord {
   final double refundAmount;
   final String refundMethod;
 
+  /// A manager's single-use approval for a refund past the store's limit.
+  /// Spent by the server when the return lands; absent on an ordinary refund.
+  final String? overrideId;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'originalSaleId': originalSaleId,
@@ -58,5 +63,9 @@ class ReturnRecord {
         'taxAmount': taxAmount,
         'refundAmount': refundAmount,
         'refundMethod': refundMethod,
+        // Carried on the queued body so the approval a manager gave at the
+        // counter is still the one the server checks, however long the return
+        // waited for a connection.
+        if (overrideId != null) 'overrideId': overrideId,
       };
 }

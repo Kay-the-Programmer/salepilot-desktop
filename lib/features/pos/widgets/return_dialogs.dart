@@ -6,6 +6,47 @@ import '../../../data/models/return_record.dart';
 import '../../../data/models/sale.dart';
 import '../../../data/models/store_settings.dart';
 import '../../../shared/currency.dart';
+import '../../../core/tax/refund.dart';
+import '../refund_quote.dart';
+import '../../../data/repositories/overrides_repository.dart';
+import 'manager_override_dialog.dart';
+
+/// Short receipt reference — the head of the transaction id, which is what a
+/// printed receipt shows.
+String _receiptRef(Sale sale) => sale.transactionId.length > 8
+    ? sale.transactionId.substring(0, 8).toUpperCase()
+    : sale.transactionId;
+
+/// What the sale WAS, in one scannable line: "2× Sourdough +3 more".
+///
+/// A cashier facing a customer holding a loaf of bread cannot match a
+/// transaction id to anything; the goods are what they can see. Used as the
+/// title on both return steps so the same sale reads the same way throughout.
+///
+/// When a search term is active the MATCHING line leads, so typing a product
+/// name shows that product on every hit rather than whatever happened to be
+/// first in each basket. Falls back to the receipt number only when the cart is
+/// genuinely unknown.
+String saleGoodsTitle(Sale sale, [String term = '']) {
+  final cart = sale.cart;
+  if (cart.isEmpty) return 'Receipt #${_receiptRef(sale)}';
+  final t = term.trim().toLowerCase();
+  final idx = t.isEmpty ? -1 : cart.indexWhere((i) => i.name.toLowerCase().contains(t));
+  final lead = cart[idx >= 0 ? idx : 0];
+  // Quantities are doubles (weighed goods sell as 1.5kg), so a whole number
+  // must not render as "2.0×".
+  final qty = lead.quantity;
+  final qtyLabel = qty == qty.roundToDouble() ? qty.toStringAsFixed(0) : qty.toString();
+  final label = '${qty > 1 ? '$qtyLabel× ' : ''}${lead.name.isEmpty ? 'Item' : lead.name}';
+  return cart.length > 1 ? '$label +${cart.length - 1} more' : label;
+}
+
+/// Day the sale was rung, for the return header.
+String _formatSaleDate(String iso) {
+  final d = DateTime.tryParse(iso)?.toLocal();
+  if (d == null) return '';
+  return '${d.day}/${d.month}/${d.year}';
+}
 
 /// Step 1: pick a sale from the recent cache.
 class FindSaleDialog extends ConsumerStatefulWidget {
@@ -66,7 +107,11 @@ class _FindSaleDialogState extends ConsumerState<FindSaleDialog> {
                       ? all
                       : all.where((s) =>
                           s.transactionId.toLowerCase().contains(q) ||
-                          (s.customerName ?? '').toLowerCase().contains(q)).toList();
+                          (s.customerName ?? '').toLowerCase().contains(q) ||
+                          // The list is titled by what was sold, so it has to be
+                          // searchable that way too — a customer returning bread
+                          // rarely brings the receipt number with them.
+                          s.cart.any((i) => i.name.toLowerCase().contains(q))).toList();
                   if (filtered.isEmpty) {
                     return Center(
                       child: Column(
@@ -89,18 +134,39 @@ class _FindSaleDialogState extends ConsumerState<FindSaleDialog> {
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (_, i) {
                       final s = filtered[i];
-                      final receipt = s.transactionId.length > 8
-                          ? s.transactionId.substring(0, 8).toUpperCase()
-                          : s.transactionId;
+                      final receipt = _receiptRef(s);
                       return ListTile(
                         dense: true,
-                        title: Text('Receipt #$receipt · ${formatCurrency(s.total, widget.settings)}'),
-                        subtitle: Text([
-                          _formatTime(s.timestamp),
-                          if (s.customerName != null) s.customerName!,
-                          '${s.cart.length} item${s.cart.length == 1 ? '' : 's'}',
-                        ].join(' · ')),
-                        trailing: const Icon(Icons.chevron_right),
+                        // WHAT WAS SOLD leads the row. A receipt number
+                        // identifies nothing to a cashier facing a customer
+                        // holding the goods; the product name does. The number
+                        // is still here, one line down, for when they do have
+                        // the receipt.
+                        title: Text(
+                          saleGoodsTitle(s, q),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          [
+                            _formatTime(s.timestamp),
+                            if (s.customerName != null) s.customerName!,
+                            '#$receipt',
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              formatCurrency(s.total, widget.settings),
+                              style: const TextStyle(fontWeight: FontWeight.w900),
+                            ),
+                            const Icon(Icons.chevron_right),
+                          ],
+                        ),
                         onTap: () => Navigator.pop(context, s),
                       );
                     },
@@ -157,29 +223,36 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
     super.initState();
     _rows = {
       for (final item in widget.sale.cart)
-        item.productId: _RowState(maxQty: item.quantity, qty: 0, addToStock: true),
+        // What is LEFT, not what was sold: goods already given back on an
+        // earlier return are not there to be returned a second time, and the
+        // server refuses the excess anyway.
+        item.productId: _RowState(
+          maxQty: item.returnableQuantity,
+          qty: 0,
+          addToStock: true,
+        ),
     };
     final methods = widget.settings.effectiveMethods;
     if (methods.isNotEmpty) _refundMethod = methods.first.name;
   }
 
-  double get _subtotal {
-    double sum = 0;
-    for (final item in widget.sale.cart) {
-      final row = _rows[item.productId]!;
-      if (row.qty > 0) sum += row.qty * item.price;
-    }
-    return sum;
-  }
+  /// What to give back, worked out the way the SERVER works it out.
+  ///
+  /// The server ignores the figure the till sends and recomputes the refund
+  /// from the sale as it was charged, tax class by tax class. This runs the
+  /// same rule, so the figure the cashier reads out to the customer is the
+  /// figure that is actually paid. The old proportional sum — the sale's tax
+  /// scaled by value returned — over-refunded zero-rated and exempt goods, and
+  /// drifted further once the till began storing an ex-tax subtotal.
+  RefundResult get _refund => refundQuoteFor(
+        widget.sale,
+        {for (final entry in _rows.entries) entry.key: entry.value.qty},
+        widget.settings,
+      );
 
-  /// Tax is refunded proportionally to the value being returned.
-  double get _taxRefund {
-    if (widget.sale.subtotal <= 0) return 0;
-    final ratio = _subtotal / widget.sale.subtotal;
-    return widget.sale.tax * ratio.clamp(0.0, 1.0);
-  }
-
-  double get _totalRefund => _subtotal + _taxRefund;
+  double get _subtotal => _refund.net;
+  double get _taxRefund => _refund.tax;
+  double get _totalRefund => _refund.amount;
 
   bool get _anySelected => _rows.values.any((r) => r.qty > 0);
 
@@ -189,6 +262,17 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
       _error = null;
     });
     try {
+      // A large refund is where a till leaks money, so past the store's limit
+      // it takes a manager. Asked HERE, before anything is recorded: the
+      // server refuses an unapproved refund with a 403, and a till is
+      // offline-first, so by the time a queued return is pushed the customer
+      // has their money and has gone.
+      final overrideId = await _approvalForRefund();
+      if (overrideId == _declined) {
+        setState(() => _saving = false);
+        return;
+      }
+
       final items = <ReturnLineItem>[];
       for (final original in widget.sale.cart) {
         final row = _rows[original.productId]!;
@@ -207,6 +291,7 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
             items: items,
             taxRefund: _taxRefund,
             refundMethod: _refundMethod,
+            overrideId: overrideId,
           );
       // Trigger an immediate sync attempt — fire and forget.
       ref.read(syncEngineProvider).drain();
@@ -220,15 +305,62 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
     }
   }
 
+  /// Sentinel for "a manager was needed and not got". Distinct from null,
+  /// which means no approval was needed at all. Cannot collide with a real
+  /// authorisation: the server mints those as `OVR-…`.
+  static const _declined = 'declined:no-approval';
+
+  /// The approval to put on the return, null when none is needed, or
+  /// [_declined] when one was needed and the cashier backed out.
+  Future<String?> _approvalForRefund() async {
+    final amount = _totalRefund;
+    if (amount <= 0) return null;
+
+    var thresholds = await ref.read(overrideThresholdsProvider.future);
+    if (!thresholds.known) {
+      // Never fetched — the till opened with no connection. Ask again rather
+      // than go the whole shift without preflighting. Still only a courtesy:
+      // the server remains the one that refuses.
+      ref.invalidate(overrideThresholdsProvider);
+      thresholds = await ref.read(overrideThresholdsProvider.future);
+    }
+    if (!thresholds.requires(OverrideAction.refund, amount)) return null;
+    if (!mounted) return _declined;
+
+    final granted = await showManagerOverrideDialog(
+      context,
+      action: OverrideAction.refund,
+      amount: amount,
+      amountLabel: formatCurrency(amount, widget.settings),
+    );
+    return granted?.id ?? _declined;
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final receipt = widget.sale.transactionId.length > 8
-        ? widget.sale.transactionId.substring(0, 8).toUpperCase()
-        : widget.sale.transactionId;
+    final receipt = _receiptRef(widget.sale);
 
     return AlertDialog(
-      title: Text('Return — Receipt #$receipt'),
+      // Titled by the GOODS, not the transaction id — the cashier is looking at
+      // the items in front of them, and "Return — Receipt #A1B2C3D4" told them
+      // nothing about whether they had opened the right sale. The receipt
+      // number stays underneath for when the customer does have the slip.
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Return — ${saleGoodsTitle(widget.sale)}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          Text(
+            '#$receipt · ${_formatSaleDate(widget.sale.timestamp)}',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: scheme.onSurfaceVariant),
+          ),
+        ],
+      ),
       content: SizedBox(
         width: 640,
         height: 560,
@@ -247,7 +379,8 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Original total: ${formatCurrency(widget.sale.total, widget.settings)}'
+                      'Original total: '
+                      '${formatCurrency(widget.sale.chargedTotal, widget.settings)}'
                       '${widget.sale.customerName == null ? '' : ' · ${widget.sale.customerName}'}',
                       style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
                     ),

@@ -76,7 +76,14 @@ class CustomersRepository {
     }
   }
 
-  Future<int> pullFromServer() async {
+  /// Concurrent callers share one request (see ProductsRepository.pullFromServer).
+  Future<int> pullFromServer() {
+    return _inFlight ??= _pull().whenComplete(() => _inFlight = null);
+  }
+
+  Future<int>? _inFlight;
+
+  Future<int> _pull() async {
     final res = await api.get('/customers');
     final list = res is List
         ? res

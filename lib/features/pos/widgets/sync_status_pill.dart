@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app_providers.dart';
 import '../../../core/theme.dart';
 import '../../../data/sync/sync_engine.dart';
+import 'diagnostics_dialog.dart';
 
 class SyncStatusPill extends ConsumerWidget {
   const SyncStatusPill({super.key});
@@ -18,7 +19,17 @@ class SyncStatusPill extends ConsumerWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => ref.read(syncEngineProvider).drain(),
+        onTap: () {
+          // Anything needing a decision opens diagnostics; otherwise just push.
+          if (status.needsAttention > 0) {
+            showDialog<void>(
+              context: context,
+              builder: (_) => const DiagnosticsDialog(),
+            );
+          } else {
+            ref.read(syncEngineProvider).drain();
+          }
+        },
         borderRadius: BorderRadius.circular(AppTokens.radiusXl),
         child: Tooltip(
           message: status.lastError ?? 'Click to sync now',
@@ -62,6 +73,15 @@ class SyncStatusPill extends ConsumerWidget {
   }
 
   _PillConfig _pillConfig(SyncStatus s, ColorScheme scheme) {
+    // Something isn't getting through — outranks "offline"/"queued", because a
+    // sale sitting in an endless retry loop must not read as normal queueing.
+    if (s.needsAttention > 0) {
+      return _PillConfig(
+        bg: scheme.error.withValues(alpha: 0.14),
+        fg: scheme.error,
+        label: '${s.needsAttention} not synced',
+      );
+    }
     if (!s.online) {
       return _PillConfig(
         bg: scheme.errorContainer,

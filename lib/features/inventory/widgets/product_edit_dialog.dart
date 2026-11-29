@@ -332,7 +332,7 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
           children: [
             Expanded(
               child: _Field(
-                label: 'Sell price',
+                label: 'Selling price',
                 required: true,
                 child: TextFormField(
                   controller: _priceCtrl,
@@ -430,14 +430,14 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
 
         const SizedBox(height: AppTokens.s5),
         // ─── Section 4: Bulk packaging ────────────────────────────────
-        _sectionTitle('Bulk packaging', scheme),
+        _sectionTitle('Carton packaging', scheme),
         const SizedBox(height: AppTokens.s3),
         Row(
           children: [
             Expanded(
               child: _Field(
-                label: 'Items per box',
-                helper: 'Used when receiving shipments',
+                label: 'Units per carton',
+                helper: 'Used when receiving stock',
                 child: TextFormField(
                   controller: _unitsPerBoxCtrl,
                   keyboardType: TextInputType.number,
@@ -460,7 +460,7 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
             const SizedBox(width: AppTokens.s3),
             Expanded(
               child: _Field(
-                label: 'Cost per box',
+                label: 'Carton price',
                 helper: 'Optional — for margin tracking',
                 child: TextFormField(
                   controller: _boxCostCtrl,

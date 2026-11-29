@@ -51,13 +51,14 @@ class AiService {
       'context': ?context,
     });
     if (res is Map) {
-      // Common response shapes the backend uses.
-      for (final key in ['reply', 'answer', 'message', 'text']) {
+      // Common response shapes the backend uses. All /ai/chat paths reply with
+      // { response: string }; the rest are kept as fallbacks.
+      for (final key in ['response', 'reply', 'answer', 'message', 'text']) {
         if (res[key] is String) return (res[key] as String).trim();
       }
       if (res['data'] is Map) {
         final inner = res['data'] as Map;
-        for (final key in ['reply', 'answer', 'message', 'text']) {
+        for (final key in ['response', 'reply', 'answer', 'message', 'text']) {
           if (inner[key] is String) return (inner[key] as String).trim();
         }
       }

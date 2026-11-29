@@ -1,17 +1,37 @@
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../../core/app_prefs.dart';
+import '../../core/receipt_escpos.dart';
 import '../../data/models/sale.dart';
 import '../../data/models/store_settings.dart';
 import '../../shared/currency.dart';
+import '../../core/tax/tax_label.dart';
 
-/// 80mm thermal receipt — narrow, monospace-friendly.
-Future<pw.Document> buildReceiptPdf(Sale sale, StoreSettings settings) async {
+/// Thermal receipt, sized to the roll actually loaded in the printer.
+///
+/// The width is not cosmetic: an 80mm layout sent to a 58mm roll loses the
+/// right-hand column, and that is the column holding the prices.
+Future<pw.Document> buildReceiptPdf(
+  Sale sale,
+  StoreSettings settings, {
+  /// Cashier who rang the sale up. The web receipt prints this as "Attended By"
+  /// (server-stamped from `sales.attended_by`); on the desktop the till knows
+  /// who is signed in, so we print the same line for the same sale.
+  String? attendedBy,
+  ReceiptPaperWidth paperWidth = ReceiptPaperWidth.mm80,
+}) async {
   final doc = pw.Document();
 
   doc.addPage(
     pw.Page(
-      pageFormat: const PdfPageFormat(80 * PdfPageFormat.mm, double.infinity, marginAll: 8),
+      // A narrow roll needs the margin back as printable width, so it tightens
+      // with the paper rather than staying at the 80mm figure.
+      pageFormat: PdfPageFormat(
+        paperWidth.millimetres * PdfPageFormat.mm,
+        double.infinity,
+        marginAll: paperWidth == ReceiptPaperWidth.mm58 ? 5 : 8,
+      ),
       build: (ctx) {
         return pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -30,16 +50,27 @@ Future<pw.Document> buildReceiptPdf(Sale sale, StoreSettings settings) async {
             pw.SizedBox(height: 6),
             _divider(),
             pw.SizedBox(height: 4),
-            _kv('Receipt #', sale.transactionId.substring(0, 8).toUpperCase()),
+            _kv('Receipt No', receiptCode(sale.transactionId)),
             _kv('Date', _formatDateTime(sale.timestamp)),
             if (sale.customerName != null) _kv('Customer', sale.customerName!),
+            if (attendedBy != null && attendedBy.isNotEmpty)
+              _kv('Attended By', attendedBy),
             pw.SizedBox(height: 6),
             _divider(),
             ...sale.cart.map((item) => _itemRow(item, settings)),
             _divider(),
             _totalLine('Subtotal', sale.subtotal, settings),
             if (sale.discount > 0) _totalLine('Discount', -sale.discount, settings),
-            if (sale.tax > 0) _totalLine('Tax', sale.tax, settings),
+            if (sale.tax > 0)
+              _totalLine(
+                taxLineLabel(
+                  netOfGoods: sale.subtotal - sale.discount,
+                  tax: sale.tax,
+                  settings: settings,
+                ),
+                sale.tax,
+                settings,
+              ),
             if (sale.storeCreditUsed > 0) _totalLine('Store credit', -sale.storeCreditUsed, settings),
             pw.SizedBox(height: 2),
             _totalLine('TOTAL', sale.total, settings, bold: true, size: 12),
@@ -50,7 +81,7 @@ Future<pw.Document> buildReceiptPdf(Sale sale, StoreSettings settings) async {
             if (sale.cashReceived != null)
               _kv('Cash received', formatCurrency(sale.cashReceived!, settings), small: true),
             if (sale.changeDue != null && sale.changeDue! > 0)
-              _kv('Change', formatCurrency(sale.changeDue!, settings), small: true),
+              _kv('Change due', formatCurrency(sale.changeDue!, settings), small: true),
             pw.SizedBox(height: 10),
             _divider(),
             pw.SizedBox(height: 8),
@@ -138,4 +169,60 @@ String _formatDateTime(String iso) {
   } catch (_) {
     return iso;
   }
+}
+
+/// The driver-path equivalent of `buildTestEscPos` — an alignment sheet for a
+/// printer that renders pages rather than taking ESC/POS commands.
+///
+/// The ruler line is the point: on the correct roll it reaches the paper's edge
+/// without wrapping, which is what makes a wrong width setting visible.
+Future<pw.Document> buildTestPdf(ReceiptPaperWidth width, String printerLabel) async {
+  final doc = pw.Document();
+  doc.addPage(
+    pw.Page(
+      pageFormat: PdfPageFormat(
+        width.millimetres * PdfPageFormat.mm,
+        double.infinity,
+        marginAll: width == ReceiptPaperWidth.mm58 ? 5 : 8,
+      ),
+      build: (_) => pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        mainAxisSize: pw.MainAxisSize.min,
+        children: [
+          pw.Center(
+            child: pw.Text('SalePilot',
+                style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+          ),
+          pw.SizedBox(height: 4),
+          pw.Center(child: pw.Text('Printer test', style: const pw.TextStyle(fontSize: 9))),
+          pw.SizedBox(height: 8),
+          pw.Text('Printer: $printerLabel', style: const pw.TextStyle(fontSize: 8)),
+          pw.Text('Paper: ${width.label}', style: const pw.TextStyle(fontSize: 8)),
+          pw.SizedBox(height: 8),
+          pw.Text(
+            List.filled(width == ReceiptPaperWidth.mm58 ? 32 : 46, '-').join(),
+            style: const pw.TextStyle(fontSize: 9),
+          ),
+          pw.SizedBox(height: 4),
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text('Left', style: const pw.TextStyle(fontSize: 9)),
+              pw.Text('Right', style: const pw.TextStyle(fontSize: 9)),
+            ],
+          ),
+          pw.SizedBox(height: 12),
+          pw.Center(
+            child: pw.Text(
+              'If both words are on the paper and the\ndashed line does not wrap, this printer\nis ready.',
+              textAlign: pw.TextAlign.center,
+              style: const pw.TextStyle(fontSize: 8),
+            ),
+          ),
+          pw.SizedBox(height: 16),
+        ],
+      ),
+    ),
+  );
+  return doc;
 }

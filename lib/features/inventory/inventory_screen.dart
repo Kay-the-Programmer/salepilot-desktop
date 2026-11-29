@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../data/models/product.dart';
 import '../../data/models/store_settings.dart';
 import '../../shared/currency.dart';
+import '../auth/auth_controller.dart';
 import '../pos/pos_data_controller.dart';
 import 'inventory_controller.dart';
 import 'low_stock_pdf.dart';
@@ -21,7 +22,12 @@ import 'widgets/stock_activity_dialog.dart';
 import 'widgets/stock_adjustment_dialog.dart';
 
 class InventoryScreen extends ConsumerStatefulWidget {
-  const InventoryScreen({super.key});
+  const InventoryScreen({super.key, this.isHome = false});
+
+  /// True when this is the signed-in role's landing screen (an inventory
+  /// manager, who never sees the register). There is nothing to go back to, so
+  /// the back arrow becomes a sign-out and the account menu appears here.
+  final bool isHome;
 
   @override
   ConsumerState<InventoryScreen> createState() => _InventoryScreenState();
@@ -29,11 +35,32 @@ class InventoryScreen extends ConsumerStatefulWidget {
 
 class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   final _searchCtrl = TextEditingController();
+  bool _refreshing = false;
 
   @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  /// Pull the catalog and say what happened. The list itself never blanks —
+  /// it's driven by the local database, which the pull reconciles in place.
+  Future<void> _refreshFromServer() async {
+    setState(() => _refreshing = true);
+    String message;
+    try {
+      // Push queued changes first so the server's copy is the newer one.
+      await ref.read(syncEngineProvider).drain();
+      final count = await ref.read(productsRepositoryProvider).pullFromServer();
+      message = 'Catalog updated · $count item${count == 1 ? '' : 's'}';
+    } catch (e) {
+      message = 'Could not reach the server — showing saved data';
+    }
+    if (!mounted) return;
+    setState(() => _refreshing = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
   }
 
   @override
@@ -47,14 +74,20 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     // On narrow windows the labelled CTAs would overflow the app bar, so
     // collapse them to icon buttons.
     final compactBar = context.isMedium;
+    // Staff hold `inventory:read` only: they can look up stock and prices at
+    // the till, but every write here (new product, edit, adjust, receive,
+    // stock take) belongs to `inventory:manage` and is not rendered for them.
+    final canManage = ref.watch(authStateProvider).session?.user.canManageInventory ?? false;
 
     return Scaffold(
       backgroundColor: scheme.surface,
       appBar: AppBar(
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => Navigator.of(context).pop(),
-          tooltip: 'Back to POS',
+          icon: Icon(widget.isHome ? Icons.logout : Icons.arrow_back_rounded),
+          onPressed: widget.isHome
+              ? () => ref.read(authStateProvider.notifier).logout()
+              : () => Navigator.of(context).pop(),
+          tooltip: widget.isHome ? 'Sign out' : 'Back to POS',
         ),
         titleSpacing: 0,
         title: Row(
@@ -99,6 +132,48 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
               loading: () => const SizedBox.shrink(),
               error: (_, _) => const SizedBox.shrink(),
             ),
+            // "Failed to sync" pill — dead-lettered adjustments would otherwise
+            // disappear silently (they're not counted as pending). Tap retries.
+            ref.watch(failedStockAdjustmentsProvider).maybeWhen(
+                  data: (failed) => failed > 0
+                      ? Padding(
+                          padding: const EdgeInsets.only(left: AppTokens.s2),
+                          child: InkWell(
+                            borderRadius:
+                                BorderRadius.circular(AppTokens.radiusSm),
+                            onTap: () => _retryFailedSync(context, ref, failed),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: scheme.error.withValues(alpha: 0.14),
+                                borderRadius:
+                                    BorderRadius.circular(AppTokens.radiusSm),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.cloud_off_rounded,
+                                      size: 12, color: scheme.error),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '$failed failed to sync',
+                                    style: TextStyle(
+                                      color: scheme.error,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                  orElse: () => const SizedBox.shrink(),
+                ),
           ],
         ),
         actions: [
@@ -108,10 +183,15 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             onPressed: () => StockActivityDialog.show(context),
           ),
           IconButton(
-            icon: const Icon(Icons.refresh_rounded),
+            icon: _refreshing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh_rounded),
             tooltip: 'Refresh from server',
-            onPressed: () =>
-                ref.read(productsRepositoryProvider).pullFromServer(),
+            onPressed: _refreshing ? null : _refreshFromServer,
           ),
           // Secondary actions overflow — keeps the app bar uncluttered as
           // the feature surface grows. Stock take has its own entry here.
@@ -129,23 +209,26 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 _exportLowStockPdf(context);
               }
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'stock-take',
-                height: 40,
-                child: Row(
-                  children: [
-                    Icon(Icons.checklist_rounded, size: 16),
-                    SizedBox(width: 10),
-                    Text(
-                      'Stock take',
-                      style:
-                          TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                    ),
-                  ],
+            itemBuilder: (_) => [
+              // A stock take rewrites stock levels, so it is `inventory:manage`.
+              if (canManage)
+                const PopupMenuItem(
+                  value: 'stock-take',
+                  height: 40,
+                  child: Row(
+                    children: [
+                      Icon(Icons.checklist_rounded, size: 16),
+                      SizedBox(width: 10),
+                      Text(
+                        // Matches the web Inventory Manager's "Stock Takes" nav.
+                        'Stock takes',
+                        style:
+                            TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              PopupMenuItem(
+              const PopupMenuItem(
                 value: 'low-stock-pdf',
                 height: 40,
                 child: Row(
@@ -165,19 +248,19 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
           const SizedBox(width: AppTokens.s2),
           // Secondary CTA — receive a shipment. Pairs with "New product".
           // Collapses to an icon button on narrow windows.
-          if (compactBar)
+          if (canManage && compactBar)
             IconButton(
               icon: const Icon(Icons.inbox_outlined),
-              tooltip: 'Receive shipment',
+              tooltip: 'Receive stock',
               color: AppTokens.brandSuccess,
               onPressed: () => _openReceiveFlow(context),
             )
-          else
+          else if (canManage)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 0),
               child: OutlinedButton.icon(
                 icon: const Icon(Icons.inbox_outlined, size: 18),
-                label: const Text('Receive shipment'),
+                label: const Text('Receive stock'),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppTokens.brandSuccess,
                   side: BorderSide(
@@ -187,15 +270,15 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 onPressed: () => _openReceiveFlow(context),
               ),
             ),
-          const SizedBox(width: AppTokens.s2),
+          if (canManage) const SizedBox(width: AppTokens.s2),
           // Primary CTA — also collapses to a filled icon button when narrow.
-          if (compactBar)
+          if (canManage && compactBar)
             IconButton.filled(
               icon: const Icon(Icons.add_rounded),
               tooltip: 'New product',
               onPressed: () => ProductCreateDialog.show(context),
             )
-          else
+          else if (canManage)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 0),
               child: FilledButton.icon(
@@ -276,6 +359,43 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   /// Builds a low-stock + out-of-stock PDF report and opens the OS-native
   /// print/save dialog via the `printing` package. From there the user can
   /// preview, save as PDF, or send to any installed printer.
+  /// Re-arm parked sync entries and push now. Shows the reason the server gave
+  /// so a genuine block (no permission, store suspended) isn't retried blindly.
+  Future<void> _retryFailedSync(
+      BuildContext context, WidgetRef ref, int failed) async {
+    final entries = await ref.read(appDatabaseProvider).deadLetterEntries();
+    final lastError = entries
+        .where((e) => e.endpoint.startsWith('/products'))
+        .map((e) => e.lastError)
+        .firstWhere((e) => e != null && e.isNotEmpty, orElse: () => null);
+    if (!context.mounted) return;
+    final retry = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('$failed change${failed == 1 ? '' : 's'} not synced'),
+        content: Text(
+          lastError == null
+              ? 'These stock changes are saved on this device but the server '
+                  'rejected them. Retry now?'
+              : 'These stock changes are saved on this device but the server '
+                  'rejected them:\n\n$lastError\n\nRetry now?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Later'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Retry now'),
+          ),
+        ],
+      ),
+    );
+    if (retry != true) return;
+    await ref.read(syncEngineProvider).retryDeadLetters();
+  }
+
   Future<void> _exportLowStockPdf(BuildContext context) async {
     final settings =
         ref.read(posDataProvider).settings ?? StoreSettings();
@@ -305,7 +425,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     final picked = await ProductPickerDialog.show(
       context,
       settings: settings,
-      title: 'Receive shipment',
+      title: 'Receive stock',
       subtitle: 'Pick the product you\'re receiving',
     );
     if (picked == null || !context.mounted) return;
@@ -356,7 +476,7 @@ class _StatsRow extends StatelessWidget {
     return ResponsiveCardGrid(
       children: [
         _StatCard(
-          label: 'TOTAL PRODUCTS',
+          label: 'TOTAL ITEMS',
           value: '${stats.total}',
           icon: Icons.inventory_2_outlined,
           color: scheme.primary,
@@ -375,12 +495,12 @@ class _StatsRow extends StatelessWidget {
           color: AppTokens.brandDanger,
           highlight: stats.outOfStock > 0,
         ),
-        _StatCard(
-          label: 'INVENTORY VALUE',
-          value: formatCurrency(stats.totalStockValue, settings),
-          icon: Icons.account_balance_wallet_outlined,
-          color: AppTokens.brandSuccess,
-        ),
+        // Stock value at cost and expected sales value are deliberately NOT
+        // shown here. The desktop app runs on the shop floor, where the screen
+        // is visible to whoever is standing at the counter — customers
+        // included — and what the store paid for its stock is not their
+        // business. Both figures remain on the web Inventory dashboard, which
+        // is where an owner looks at them.
       ],
     );
   }
@@ -535,6 +655,10 @@ class _ProductList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Read-only for staff (`inventory:read`): they look up prices and stock at
+    // the till, but every mutating row action belongs to `inventory:manage`.
+    final canManage =
+        ref.watch(authStateProvider).session?.user.canManageInventory ?? false;
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(
         AppTokens.s5, 0, AppTokens.s5, AppTokens.s5,
@@ -547,6 +671,7 @@ class _ProductList extends ConsumerWidget {
           builder: (context, ref, _) => _ProductRow(
             product: p,
             settings: settings,
+            canManage: canManage,
             onAdjust: () => StockAdjustmentDialog.show(
               context,
               product: p,
@@ -626,6 +751,7 @@ class _ProductRow extends StatefulWidget {
   const _ProductRow({
     required this.product,
     required this.settings,
+    required this.canManage,
     required this.onAdjust,
     required this.onEdit,
     required this.onReceive,
@@ -636,6 +762,9 @@ class _ProductRow extends StatefulWidget {
 
   final Product product;
   final StoreSettings settings;
+
+  /// Holds `inventory:manage`. False hides every write action on the row.
+  final bool canManage;
   final VoidCallback onAdjust;
   final VoidCallback onEdit;
   final VoidCallback onReceive;
@@ -684,7 +813,9 @@ class _ProductRowState extends State<_ProductRow> {
             child: InkWell(
               // Archived products can't be sold or adjusted — the only
               // useful row-tap is to restore them.
-              onTap: archived ? widget.onToggleArchive : widget.onAdjust,
+              onTap: !widget.canManage
+                  ? widget.onViewHistory
+                  : (archived ? widget.onToggleArchive : widget.onAdjust),
               borderRadius: BorderRadius.circular(AppTokens.radiusLg),
               child: Padding(
                 padding: const EdgeInsets.all(AppTokens.s3),
@@ -810,6 +941,7 @@ class _ProductRowState extends State<_ProductRow> {
                       hover: _hover,
                       scheme: scheme,
                       archived: archived,
+                      canManage: widget.canManage,
                       onAdjust: widget.onAdjust,
                       onEdit: widget.onEdit,
                       onReceive: widget.onReceive,
@@ -885,6 +1017,7 @@ class _RowActions extends StatelessWidget {
     required this.hover,
     required this.scheme,
     required this.archived,
+    required this.canManage,
     required this.onAdjust,
     required this.onEdit,
     required this.onReceive,
@@ -896,6 +1029,7 @@ class _RowActions extends StatelessWidget {
   final bool hover;
   final ColorScheme scheme;
   final bool archived;
+  final bool canManage;
   final VoidCallback onAdjust;
   final VoidCallback onEdit;
   final VoidCallback onReceive;
@@ -905,6 +1039,17 @@ class _RowActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Read-only role: history is the only thing on offer. Edit, adjust,
+    // receive, archive and delete are all `inventory:manage`.
+    if (!canManage) {
+      return _iconBtn(
+        icon: Icons.history_rounded,
+        tooltip: 'View history',
+        onTap: onViewHistory,
+        highlight: hover,
+      );
+    }
+
     // Archived: only the kebab menu is useful (to restore).
     if (archived) {
       return _archivedBadgeAndMenu();
@@ -1004,7 +1149,7 @@ class _RowActions extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               const Text(
-                'Receive shipment',
+                'Receive stock',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
               ),
             ],

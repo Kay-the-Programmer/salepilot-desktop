@@ -44,10 +44,17 @@ Outputs:
 
 ### Point the build at a specific backend
 
-Bake the API URL into the build:
+With a filled-in `prod.json` present (see `PRODUCTION.md`), the script picks it
+up automatically — production builds are simply:
 
 ```powershell
-.\scripts\build_windows.ps1 -Msix -ApiBaseUrl 'https://s-back-q0gg.onrender.com/api'
+.\scripts\build_windows.ps1 -Msix -SkipTests
+```
+
+To bake a one-off API URL instead (overrides `prod.json`):
+
+```powershell
+.\scripts\build_windows.ps1 -Msix -ApiBaseUrl 'https://api.salepilot.space/api'
 ```
 
 The operator can still override this at runtime via the **"Change"** link on the login screen.

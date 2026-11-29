@@ -44,6 +44,10 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Local secrets — Google OAuth desktop client id/secret for --dart-define-from-file.
-# Keep google_oauth.example.json committed as the template; never commit the real one.
+# Local secrets / per-deployment config for --dart-define-from-file.
+# Keep the *.example.json templates committed; never commit the real ones.
 google_oauth.json
+prod.json
+
+# Crash log written by the app at runtime
+crash.log

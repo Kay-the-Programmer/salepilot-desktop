@@ -5,6 +5,17 @@
 #include "flutter_window.h"
 #include "utils.h"
 
+// On hybrid-graphics machines (Intel iGPU + discrete NVIDIA/AMD), exporting
+// these symbols from the executable tells the driver shim to run us on the
+// discrete GPU. Flutter renders through ANGLE/D3D11, and a TDR reset on the
+// integrated driver invalidates the EGL context ("EGL Error: Context Lost
+// (12302)"), which blanks or kills the window. The discrete driver is far less
+// prone to that, so opt in explicitly instead of taking the OS default.
+extern "C" {
+__declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
   // Attach to console when present (e.g., 'flutter run') or create a
