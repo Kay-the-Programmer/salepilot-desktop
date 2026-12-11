@@ -8,10 +8,16 @@ on:
 jobs:
   test:
     name: Analyze + tests
-    # This is a Windows till, and the suite has been verified green on
-    # Windows. Running it on a Linux runner would be cheaper but would be
-    # testing a platform the app never ships on.
-    runs-on: windows-latest
+    # Ideally this would run on windows-latest, since that is what the till
+    # ships on. It did, and the Flutter setup action failed there with exit
+    # 127 - a command not found inside the action's own setup, before it ever
+    # reached `flutter pub get`.
+    #
+    # The suite is pure Dart unit tests: nothing in it calls a Windows API, so
+    # Linux exercises exactly the same code and is faster besides. If a test
+    # ever does depend on the platform it will fail here loudly, which is the
+    # outcome you want rather than a green run on the wrong assumption.
+    runs-on: ubuntu-latest
     timeout-minutes: 30
 
     steps:
