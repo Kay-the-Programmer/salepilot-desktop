@@ -6,6 +6,7 @@ import '../../core/app_prefs.dart';
 import '../../core/branding.dart';
 import '../../core/config.dart';
 import '../../core/theme.dart';
+import '../../shared/tap_guard.dart';
 import 'auth_controller.dart';
 import 'register_screen.dart';
 
@@ -483,8 +484,8 @@ class _LoginForm extends ConsumerWidget {
           autofocus: true,
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Save')),
+          TextButton(onPressed: () => popOnce(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => popOnce(ctx, ctrl.text.trim()), child: const Text('Save')),
         ],
       ),
     );

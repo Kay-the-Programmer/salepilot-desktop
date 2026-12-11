@@ -99,6 +99,10 @@ class _ReceiveShipmentDialogState
   bool get _canSubmit => _cartons > 0 && _unitsPerCarton > 0 && !_busy;
 
   Future<void> _submit() async {
+    // One click, one write. The flag below is only read when this dialog
+    // rebuilds, a frame later, so a double-click still reaches this
+    // callback twice. Checking it here is what actually stops it.
+    if (_busy) return;
     if (!_canSubmit) return;
     setState(() => _busy = true);
     try {

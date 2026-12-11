@@ -69,6 +69,8 @@ class _RecordPaymentDialogState extends ConsumerState<RecordPaymentDialog> {
   }
 
   Future<void> _submit() async {
+    // This banks a customer payment. Twice would credit the invoice twice.
+    if (_saving) return;
     final sale = _selected;
     if (sale == null) return;
     final amount = double.tryParse(_amount.text.trim()) ?? 0;

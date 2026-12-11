@@ -61,6 +61,10 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
   }
 
   Future<void> _save() async {
+    // One click, one write. The flag below is only read when this dialog
+    // rebuilds, a frame later, so a double-click still reaches this
+    // callback twice. Checking it here is what actually stops it.
+    if (_busy) return;
     if (!_formKey.currentState!.validate()) return;
     // Category is required by the backend.
     if (_category == null) {
@@ -120,6 +124,8 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
   /// product name (+ category name if picked). Online-only — gated by the
   /// sync engine's `online` flag in the UI.
   Future<void> _generateDescription() async {
+    // Each run costs an AI call against the store's quota.
+    if (_generatingDescription) return;
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(

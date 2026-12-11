@@ -6,6 +6,7 @@ import '../../../core/theme.dart';
 import '../../../data/models/customer.dart';
 import '../../../data/models/store_settings.dart';
 import '../../../shared/currency.dart';
+import '../../../shared/tap_guard.dart';
 import '../cart_controller.dart';
 import 'customer_capture_dialog.dart';
 import '../../../core/tax/tax_label.dart';
@@ -62,7 +63,8 @@ class CheckoutPanel extends ConsumerStatefulWidget {
   ConsumerState<CheckoutPanel> createState() => _CheckoutPanelState();
 }
 
-class _CheckoutPanelState extends ConsumerState<CheckoutPanel> {
+class _CheckoutPanelState extends ConsumerState<CheckoutPanel>
+    with TapGuard {
   final _discountCtrl = TextEditingController(text: '');
   final _cashCtrl = TextEditingController();
   FocusNode? _ownedCashFocus;
@@ -779,7 +781,11 @@ class _CheckoutPanelState extends ConsumerState<CheckoutPanel> {
   /// otherwise "Cancel" merely closed the dialog and left the cart changed. A
   /// customer who was already on the cart before this started is left alone;
   /// they were not part of what is being cancelled.
-  Future<void> _invoiceFlow() async {
+  /// Guarded: the customer picker is awaited before anything is recorded, so
+  /// a double-click used to stack two pickers and then raise two invoices.
+  Future<void> _invoiceFlow() => guard(_invoiceFlowGuarded, tag: 'invoice');
+
+  Future<void> _invoiceFlowGuarded() async {
     final hadCustomer = ref.read(cartProvider).customer != null;
     if (!hadCustomer) {
       final picked = await _pickCustomer();

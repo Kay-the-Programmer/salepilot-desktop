@@ -139,6 +139,7 @@ class _PrinterSettingsDialogState extends ConsumerState<PrinterSettingsDialog> {
   }
 
   Future<void> _scanNetwork() async {
+    if (_scanning) return;
     setState(() {
       _scanning = true;
       _message = null;
@@ -203,6 +204,8 @@ class _PrinterSettingsDialogState extends ConsumerState<PrinterSettingsDialog> {
   /// will actually be used, not the ones that were in place when the dialog
   /// opened. Otherwise it proves nothing about the change just made.
   Future<void> _test(List<Printer> printers) async {
+    // Two clicks used to send two test pages.
+    if (_testing) return;
     setState(() {
       _testing = true;
       _message = null;

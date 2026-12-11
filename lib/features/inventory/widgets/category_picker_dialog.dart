@@ -263,6 +263,8 @@ class _CategoryPickerDialogState extends ConsumerState<CategoryPickerDialog> {
   }
 
   Future<void> _createAndReturn(String name) async {
+    // Two clicks used to create the category twice and pop twice.
+    if (_creating) return;
     setState(() => _creating = true);
     try {
       final c = await ref

@@ -130,6 +130,10 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
   }
 
   Future<void> _save() async {
+    // One click, one write. The flag below is only read when this dialog
+    // rebuilds, a frame later, so a double-click still reaches this
+    // callback twice. Checking it here is what actually stops it.
+    if (_saving) return;
     if (!_canSave) return;
 
     // Already on the books under this number: attach them rather than making

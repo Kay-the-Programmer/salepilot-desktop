@@ -88,6 +88,10 @@ class _StockAdjustmentDialogState extends ConsumerState<StockAdjustmentDialog> {
   }
 
   Future<void> _submit() async {
+    // One click, one write. The flag below is only read when this dialog
+    // rebuilds, a frame later, so a double-click still reaches this
+    // callback twice. Checking it here is what actually stops it.
+    if (_busy) return;
     final newStock = _computeNewStock();
     if (newStock == null) return;
     setState(() => _busy = true);

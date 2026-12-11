@@ -117,6 +117,10 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
   }
 
   Future<void> _save() async {
+    // One click, one write. The flag below is only read when this dialog
+    // rebuilds, a frame later, so a double-click still reaches this
+    // callback twice. Checking it here is what actually stops it.
+    if (_busy) return;
     if (!_formKey.currentState!.validate()) return;
     if (!_hasChanges()) {
       Navigator.of(context).pop();

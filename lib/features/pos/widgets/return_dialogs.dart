@@ -257,6 +257,9 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
   bool get _anySelected => _rows.values.any((r) => r.qty > 0);
 
   Future<void> _submit() async {
+    // A refund hands back real money. A second click must never record a
+    // second return against the same sale.
+    if (_saving) return;
     setState(() {
       _saving = true;
       _error = null;

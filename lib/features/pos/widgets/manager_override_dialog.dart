@@ -80,6 +80,9 @@ class _ManagerOverrideDialogState
   }
 
   Future<void> _submit() async {
+    // A manager PIN is single-use: spending it twice burns the approval the
+    // cashier is still standing there waiting for.
+    if (_busy) return;
     final pin = _pin.text.trim();
     if (pin.isEmpty) {
       setState(() => _error = 'Enter the manager PIN.');

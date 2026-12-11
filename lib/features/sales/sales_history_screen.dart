@@ -66,6 +66,8 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
   }
 
   Future<void> _reprint(Sale sale, StoreSettings settings) async {
+    // Two clicks used to print the same receipt twice.
+    if (_printing != null) return;
     setState(() => _printing = sale.transactionId);
     try {
       await ref.read(receiptPrinterProvider).printReceipt(

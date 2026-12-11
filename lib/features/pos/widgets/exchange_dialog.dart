@@ -80,6 +80,9 @@ class _ExchangeDialogState extends ConsumerState<ExchangeDialog> {
   bool get _anySelected => _qty.values.any((q) => q > 0);
 
   Future<void> _submit() async {
+    // An exchange hands back real money. A second click must never record a
+    // second return against the same sale.
+    if (_saving) return;
     setState(() {
       _saving = true;
       _error = null;
