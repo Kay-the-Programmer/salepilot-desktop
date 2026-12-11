@@ -104,6 +104,18 @@ class NotificationsController extends StateNotifier<NotificationsState> {
   }
 
   Future<void> markAllAsRead() async {
+    if (_markingAll) return;
+    _markingAll = true;
+    try {
+      await _markAllAsRead();
+    } finally {
+      _markingAll = false;
+    }
+  }
+
+  bool _markingAll = false;
+
+  Future<void> _markAllAsRead() async {
     final unread = state.notifications.where((n) => !n.isRead).toList();
     if (unread.isEmpty) return;
     state = state.copyWith(

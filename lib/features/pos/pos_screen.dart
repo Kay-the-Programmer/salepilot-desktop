@@ -15,12 +15,16 @@ import '../../core/branding.dart';
 import '../../core/theme.dart';
 import '../../shared/currency.dart';
 import '../../data/models/category.dart';
+import '../../data/models/customer.dart';
+import '../../data/models/customer_order.dart';
 import '../../data/models/open_tab.dart';
 import '../../data/models/product.dart';
 import '../../data/models/sale.dart';
 import '../../data/models/store_settings.dart';
 import '../../data/repositories/overrides_repository.dart';
 import '../auth/auth_controller.dart';
+import '../help/user_guide_screen.dart';
+import '../dashboard/scorecard_screen.dart';
 import '../inventory/inventory_screen.dart';
 import '../notifications/notifications_bell.dart';
 import '../notifications/notifications_controller.dart';
@@ -43,7 +47,11 @@ import 'widgets/printer_settings_dialog.dart';
 import 'widgets/receipt_options_dialog.dart';
 import 'widgets/return_dialogs.dart';
 import 'widgets/stock_alert_dialogs.dart';
+import 'widgets/table_codes_dialog.dart';
+import 'widgets/table_orders_dialog.dart';
 import 'widgets/sync_status_pill.dart';
+import 'widgets/zra_status_pill.dart';
+import '../../shared/tap_guard.dart';
 
 class PosScreen extends ConsumerStatefulWidget {
   const PosScreen({super.key});
@@ -67,6 +75,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   bool _processing = false;
   bool _modalOpen = false;
+  bool _printingBill = false;
 
   /// The menu section the grid is narrowed to (a category id), or null for the
   /// whole menu. Hospitality only; a shop never sets it.
@@ -77,6 +86,22 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   /// included — plainly belongs to one table.
   OpenTab? _activeTab;
 
+  /// Is this venue letting customers order from their table at all? Read once
+  /// on open: with it off there is no queue to watch and no button to show.
+  bool _qrOrdering = false;
+
+  /// Orders waiting on the badge. Polled rather than pushed, so the same
+  /// mechanism works on the web app and the phone app — and a till that lost
+  /// its connection for a minute catches up by itself.
+  int _ordersWaiting = 0;
+  Timer? _ordersTimer;
+
+  /// Orders taken straight into the cart (a shop, where there are no bills).
+  /// They are marked sold against the sale that settles them; on a venue's
+  /// till this stays empty, because there an order goes onto the bill and the
+  /// bill's own close marks it.
+  final Set<String> _cartOrderIds = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -84,6 +109,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     Future.microtask(() {
       ref.read(posDataProvider.notifier).initialize();
       ref.read(syncEngineProvider); // instantiate
+      _startWatchingTableOrders();
     });
   }
 
@@ -93,6 +119,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     _searchFocus.dispose();
     _cashFocus.dispose();
     _query.dispose();
+    _ordersTimer?.cancel();
     super.dispose();
   }
 
@@ -196,6 +223,12 @@ class _PosScreenState extends ConsumerState<PosScreen> {
               canRecordExpenses: auth.session?.user.canRecordExpenses ?? false,
               canViewInventory: auth.session?.user.canViewInventory ?? false,
               canPerformReturns: auth.session?.user.canPerformReturns ?? false,
+              // Their own till figures. Offered only to roles that have no
+              // other figures screen: an owner reads the shop's dashboard in
+              // the web app, and the scorecard endpoint grants an admin no
+              // cards anyway, so the item would open an empty page for them.
+              canSeeOwnFigures:
+                  !(auth.session?.user.canReadDashboard ?? true),
               // The spinner reflects any fetch in flight; only the very first
               // load (no cached data yet) blocks the catalog area itself.
               loading: data.loading || data.refreshing,
@@ -214,6 +247,12 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                   ? () => _printBill(settings)
                   : null,
               activeBillLabel: _activeTab?.label,
+              // Only once this shop has switched table ordering on: until
+              // then there is no queue, and a button onto an empty one is
+              // just another thing to explain.
+              onTableOrders:
+                  _qrOrdering ? () => _withModal(() => _openTableOrders(settings)) : null,
+              ordersWaiting: _ordersWaiting,
               onRefresh: data.loading || data.refreshing
                   ? null
                   : () => ref.read(posDataProvider.notifier).refresh(),
@@ -228,6 +267,12 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                         ));
                   case 'history':
                     _withModal(() => SalesHistoryScreen.show(context));
+                  case 'scorecard':
+                    _withModal(() => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const ScorecardScreen(),
+                          ),
+                        ));
                   case 'returns':
                     _processReturn(settings);
                   case 'exchange':
@@ -238,6 +283,17 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                     _withModal(() => RecordExpenseDialog.show(context, settings));
                   case 'receipts':
                     _withModal(_chooseReceiptMode);
+                  case 'tablecodes':
+                    _withModal(() async {
+                      await TableCodesDialog.show(
+                        context,
+                        settings,
+                        auth.session?.user.role == 'admin' ||
+                            auth.session?.user.role == 'superadmin',
+                      );
+                      // The switch may have just been turned on or off.
+                      await _startWatchingTableOrders();
+                    });
                   case 'printer':
                     _withModal(() => PrinterSettingsDialog.show(context));
                   case 'diagnostics':
@@ -250,6 +306,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                           context: context,
                           builder: (_) => const _ShortcutsDialog(),
                         ));
+                  case 'guide':
+                    _withModal(() => UserGuideScreen.show(context));
                 }
               },
             ),
@@ -407,6 +465,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         if (ref.read(cartProvider).items.isNotEmpty) _holdCurrentSale();
       },
       const SingleActivator(LogicalKeyboardKey.keyL, control: true): () {
+        // Anything taken off the queue into this cart goes back on it: the
+        // table is still waiting to be served by somebody.
+        _releaseCartOrders();
         ref.read(cartProvider.notifier).clear();
       },
       const SingleActivator(LogicalKeyboardKey.f1): () {
@@ -524,6 +585,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     _addProduct(product);
   }
 
+  /// Park the cart. Any table order in it goes back to the queue first: a
+  /// held sale is this till's private copy, and an order left "taken" against
+  /// it is invisible to everyone else on the floor.
   Future<void> _holdCurrentSale() async {
     if (_processing) return;
     final cart = ref.read(cartProvider);
@@ -532,6 +596,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     // Ctrl+H) sees an empty cart and can't hold the same items twice.
     final cartJson = jsonEncode(cart.items.map((e) => e.toJson()).toList());
     ref.read(cartProvider.notifier).clear();
+    _releaseCartOrders();
     await ref.read(appDatabaseProvider).addHeldSale(cartJson);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -632,6 +697,11 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         ),
       ));
     }
+    // The table may be a member who ordered from their own phone: carry them
+    // and the reward they were promised onto the sale, or they pay full price
+    // and earn nothing.
+    _attachMember(picked.customerId, picked.customerName, null);
+    _applyOffer(picked.offerDiscountPercent, picked.offerLabel);
     setState(() => _activeTab = picked);
     _say('${picked.label} is on the till.');
   }
@@ -675,10 +745,209 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         seconds: 10);
   }
 
+  // --- Orders customers send in themselves -----------------------------
+
+  /// Is table ordering on here, and how many orders are waiting?
+  ///
+  /// One settings read, then a poll of the queue. Polling rather than a socket
+  /// because the web app and the phone app do the same, and one mechanism that
+  /// works everywhere beats three that each fail differently.
+  Future<void> _startWatchingTableOrders() async {
+    try {
+      final qr = await ref.read(qrOrdersRepositoryProvider).getSettings();
+      if (!mounted) return;
+      setState(() => _qrOrdering = qr.enabled);
+      if (!qr.enabled) return;
+    } catch (_) {
+      // Off, offline, or not on this plan: no queue, no button, no noise.
+      return;
+    }
+    await _refreshOrderCount();
+    _ordersTimer?.cancel();
+    _ordersTimer = Timer.periodic(const Duration(seconds: 15), (_) => _refreshOrderCount());
+  }
+
+  Future<void> _refreshOrderCount() async {
+    try {
+      final orders =
+          await ref.read(qrOrdersRepositoryProvider).listOrders(status: 'pending');
+      if (!mounted) return;
+      setState(() => _ordersWaiting = orders.length);
+    } catch (_) {
+      // A blip must not blank the badge: the last known count is better than a
+      // zero that says "nothing waiting" when three tables are.
+    }
+  }
+
+  Future<void> _openTableOrders(StoreSettings settings) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => TableOrdersDialog(
+        settings: settings,
+        acceptLabel: settings.isHospitality
+            ? 'Accept onto the ${settings.billNoun.toLowerCase()}'
+            : 'Accept and ring up',
+        onAccept: (order) => _takeOrder(order, settings),
+      ),
+    );
+    await _refreshOrderCount();
+  }
+
+  /// Take an order off the queue.
+  ///
+  /// A venue puts it on the table's bill — merging with a bill already open
+  /// for that table — and the bill's own close marks it sold. A shop has no
+  /// bills, so the order comes into the cart instead and is marked sold
+  /// against the sale that settles it. Same server call either way; only
+  /// `intoTab` differs.
+  Future<bool> _takeOrder(CustomerOrder order, StoreSettings settings) async {
+    final intoTab = settings.isHospitality;
+    try {
+      final taken = await ref
+          .read(qrOrdersRepositoryProvider)
+          .accept(order.id, intoTab: intoTab);
+      if (!mounted) return true;
+
+      if (intoTab) {
+        _say(
+          '${order.tableLabel} — added to the '
+          '${settings.billNoun.toLowerCase()}. Open bills to take payment.',
+        );
+        return true;
+      }
+
+      // Into the cart: the lines at the prices the customer was shown, their
+      // membership so the sale earns them their points, and the reward they
+      // were promised as the sale's discount.
+      _loadOrderIntoCart(taken.order);
+      _cartOrderIds.add(taken.order.id);
+      _say('${order.tableLabel} is on the till. Take payment to finish it.');
+      return true;
+    } on ApiException catch (e) {
+      _say(e.message);
+      return false;
+    } catch (_) {
+      _say('No connection — table orders are shared, so they need one.');
+      return false;
+    }
+  }
+
+  void _loadOrderIntoCart(CustomerOrder order) {
+    final products = ref.read(posDataProvider).products;
+    final cart = ref.read(cartProvider.notifier);
+    for (final line in order.items) {
+      final match = products.where((p) => p.id == line.productId).toList();
+      cart.addLine(CartItem(
+        productId: line.productId ?? '',
+        name: line.name,
+        sku: line.sku ?? (match.isEmpty ? '' : match.first.sku),
+        // The price the customer was shown, not today's menu.
+        price: line.price,
+        quantity: line.quantity,
+        stock: match.isEmpty ? line.quantity : match.first.stock,
+        unitOfMeasure: line.unitOfMeasure ?? 'unit',
+        costPrice: line.costPrice ?? (match.isEmpty ? null : match.first.costPrice),
+        trackStock: line.trackStock,
+        taxClass: normalizeTaxClass(
+          line.taxClass ?? (match.isEmpty ? null : match.first.taxClass),
+        ),
+      ));
+    }
+    _attachMember(order.customerId, order.customerName, order.customerPhone);
+    _applyOffer(order.offerDiscountPercent, order.offerLabel);
+  }
+
+  /// Put the member on the sale. Without this they would order as a member,
+  /// pay, and earn nothing — the points come from the sale's customer.
+  void _attachMember(String? customerId, String? name, String? phone) {
+    if (customerId == null || customerId.isEmpty) return;
+    final known = ref
+        .read(posDataProvider)
+        .customers
+        .where((c) => c.id == customerId)
+        .toList();
+    ref.read(cartProvider.notifier).setCustomer(
+          known.isNotEmpty
+              ? known.first
+              // A member who joined minutes ago is not in this till's cache
+              // yet. The id is the server's, so the sale lands on the right
+              // record whether or not the name has reached us.
+              : Customer(
+                  id: customerId,
+                  name: (name == null || name.isEmpty) ? 'Member' : name,
+                  phone: phone,
+                ),
+        );
+  }
+
+  /// The reward the customer has already been promised, as the sale's
+  /// discount. Anything the cashier has keyed in by hand wins: they are the
+  /// one looking at the table.
+  void _applyOffer(double? percent, String? label) {
+    if (percent == null || percent <= 0) return;
+    if (ref.read(cartProvider).discount > 0) return;
+    ref.read(cartProvider.notifier).setDiscount(percent, DiscountType.percentage);
+    if (label != null && label.isNotEmpty) _say('$label applied.');
+  }
+
+  /// The sale is banked, so every order it settled is sold.
+  ///
+  /// The queue is drained first because the server will only mark an order
+  /// against a sale it can see, and it is retried: a blip here leaves a table
+  /// that has paid still showing as waiting on their own phone.
+  Future<void> _markOrdersSold(String saleId) async {
+    if (_cartOrderIds.isEmpty) return;
+    final ids = _cartOrderIds.toList();
+    _cartOrderIds.clear();
+    final repo = ref.read(qrOrdersRepositoryProvider);
+    for (final id in ids) {
+      var done = false;
+      for (var attempt = 0; attempt < 3 && !done; attempt++) {
+        try {
+          await ref.read(syncEngineProvider).drain();
+          await repo.fulfill(id, saleId);
+          done = true;
+        } catch (_) {
+          await Future<void>.delayed(Duration(milliseconds: 400 * (attempt + 1)));
+        }
+      }
+      if (!done) {
+        _say(
+          'Paid, but a table order still shows as waiting. '
+          'Settle it against sale $saleId.',
+          seconds: 10,
+        );
+      }
+    }
+    await _refreshOrderCount();
+  }
+
+  /// The cart is being emptied without a sale, so the orders in it go back to
+  /// the queue rather than sitting as "taken" while the table waits.
+  void _releaseCartOrders() {
+    if (_cartOrderIds.isEmpty) return;
+    final ids = _cartOrderIds.toList();
+    _cartOrderIds.clear();
+    final repo = ref.read(qrOrdersRepositoryProvider);
+    for (final id in ids) {
+      unawaited(() async {
+        // Best effort: if it fails the order stays taken, and any till can
+        // hand it back from the queue by hand.
+        try {
+          await repo.release(id);
+        } catch (_) {}
+      }());
+    }
+    unawaited(_refreshOrderCount());
+  }
+
   /// Print the bill — what is owed, before any money changes hands.
   Future<void> _printBill(StoreSettings settings) async {
     final tab = _activeTab;
     if (tab == null) return;
+    // Two clicks used to put two bills in front of the same table.
+    if (_printingBill) return;
+    _printingBill = true;
     try {
       // Re-read the bill first: another till may have added a round since
       // this one was brought over, and a bill that is short by a drink is the
@@ -692,6 +961,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       _say(e.message);
     } catch (e) {
       _say('Could not print the bill: $e');
+    } finally {
+      _printingBill = false;
     }
   }
 
@@ -861,9 +1132,14 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       // against a sale it can see, so that push is awaited rather than fired
       // and forgotten.
       if (tab != null) {
+        // A bill's close marks every table order on it sold, in the same
+        // transaction, so nothing here can leave the two disagreeing.
         await _closeBill(tab, sale.transactionId);
       } else {
         unawaited(ref.read(syncEngineProvider).drain());
+        // No bill: the orders came straight into this cart, so this sale is
+        // what settles them.
+        await _markOrdersSold(sale.transactionId);
       }
 
       ref.read(cartProvider.notifier).clear();
@@ -916,8 +1192,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
           'No payment is being taken now.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Charge to account')),
+          TextButton(onPressed: () => popOnce(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => popOnce(ctx, true), child: const Text('Charge to account')),
         ],
       ),
     );
@@ -950,6 +1226,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
       await salesRepo.finalizeSale(sale);
       unawaited(ref.read(syncEngineProvider).drain());
+      // Goods have left, so the order is fulfilled — whether the money comes
+      // now or in thirty days.
+      await _markOrdersSold(sale.transactionId);
 
       ref.read(cartProvider.notifier).clear();
       _searchCtrl.clear();
@@ -1046,7 +1325,15 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     setState(() {}); // reflect the choice if anything on screen reads it
   }
 
+  /// Opens a modal, and refuses to open a second one while the first is up.
+  ///
+  /// Every toolbar action on the till goes through here. A double-click on one
+  /// of those buttons used to stack two identical dialogs — and because each
+  /// is answered separately, two refunds, two expenses, two of whatever was
+  /// behind the button. `_modalOpen` is set before the first await, so the
+  /// second click is dropped in the frame it arrives in.
   Future<void> _withModal(Future<dynamic> Function() opener) async {
+    if (_modalOpen) return;
     _modalOpen = true;
     try {
       await opener();
@@ -1056,6 +1343,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   }
 
   Future<void> _processReturn(StoreSettings settings) async {
+    if (_modalOpen) return;
     _modalOpen = true;
     try {
       final sale = await FindSaleDialog.show(context, settings);
@@ -1084,6 +1372,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   /// items normally; the checkout panel shows the credit and asks only for the
   /// difference.
   Future<void> _exchangeItems(StoreSettings settings) async {
+    if (_modalOpen) return;
     _modalOpen = true;
     try {
       final sale = await FindSaleDialog.show(context, settings);
@@ -1111,6 +1400,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
   /// Settle (or part-settle) an invoice at the till.
   Future<void> _recordPayment(StoreSettings settings) async {
+    if (_modalOpen) return;
     _modalOpen = true;
     try {
       final taken = await RecordPaymentDialog.show(context, settings);
@@ -1135,12 +1425,15 @@ class _TopBar extends StatelessWidget {
     required this.canRecordExpenses,
     required this.canViewInventory,
     required this.canPerformReturns,
+    required this.canSeeOwnFigures,
     required this.loading,
     required this.lastUpdated,
     required this.onHeldSales,
     this.onOpenBills,
     this.onPrintBill,
     this.activeBillLabel,
+    this.onTableOrders,
+    this.ordersWaiting = 0,
     required this.onRefresh,
     required this.onMenuSelect,
   });
@@ -1152,6 +1445,7 @@ class _TopBar extends StatelessWidget {
   final bool canRecordExpenses;
   final bool canViewInventory;
   final bool canPerformReturns;
+  final bool canSeeOwnFigures;
   final bool loading;
   final DateTime? lastUpdated;
   final VoidCallback onHeldSales;
@@ -1166,6 +1460,14 @@ class _TopBar extends StatelessWidget {
   /// Named in the bar so a cashier can see at a glance which table every
   /// button below now applies to — Charge included.
   final String? activeBillLabel;
+
+  /// Orders customers sent in from their own phones. Null when this shop does
+  /// not let them, so there is nothing to look at.
+  final VoidCallback? onTableOrders;
+
+  /// How many are waiting. Shown as a count on the button, because an order
+  /// nobody notices is a table nobody serves.
+  final int ordersWaiting;
   final VoidCallback? onRefresh;
   final ValueChanged<String> onMenuSelect;
 
@@ -1210,6 +1512,8 @@ class _TopBar extends StatelessWidget {
           const Spacer(),
           const SyncStatusPill(),
           const SizedBox(width: AppTokens.s2),
+          // Only renders at all for a shop that files with ZRA.
+          const ZraStatusPill(),
           const NotificationsBell(),
           if (activeBillLabel != null) ...[
             Container(
@@ -1235,6 +1539,41 @@ class _TopBar extends StatelessWidget {
             ),
             const SizedBox(width: AppTokens.s1),
           ],
+          if (onTableOrders != null)
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.qr_code_scanner_rounded),
+                  tooltip: ordersWaiting == 0
+                      ? 'Table orders'
+                      : '$ordersWaiting table order${ordersWaiting == 1 ? '' : 's'} waiting',
+                  onPressed: onTableOrders,
+                ),
+                if (ordersWaiting > 0)
+                  Positioned(
+                    right: 2,
+                    top: 2,
+                    child: IgnorePointer(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: AppTokens.brandSecondary,
+                          borderRadius: BorderRadius.circular(AppTokens.radiusXl),
+                        ),
+                        child: Text(
+                          ordersWaiting > 9 ? '9+' : '$ordersWaiting',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           if (onPrintBill != null)
             IconButton(
               icon: const Icon(Icons.print_outlined),
@@ -1296,6 +1635,21 @@ class _TopBar extends StatelessWidget {
                 ),
               ),
               const PopupMenuDivider(),
+              // A cashier's own takings, baskets and payment mix, from the
+              // server. Nothing on this computer is added up to produce it:
+              // this terminal knows its own sales, not the ones rung up on
+              // the web till or another counter.
+              if (canSeeOwnFigures) ...[
+                const PopupMenuItem(
+                  value: 'scorecard',
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.insights_rounded),
+                    title: Text('My figures'),
+                  ),
+                ),
+                const PopupMenuDivider(),
+              ],
               // `returns:perform` — money back out of the till.
               if (canPerformReturns) ...[
                 const PopupMenuItem(
@@ -1354,6 +1708,17 @@ class _TopBar extends StatelessWidget {
                   title: Text('Receipt printer'),
                 ),
               ),
+              // Setting table ordering up: printing the codes, the birthday
+              // reward, the offers members see. In the menu rather than the
+              // bar because it is done once and then left alone.
+              const PopupMenuItem(
+                value: 'tablecodes',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.qr_code_2),
+                  title: Text('Table codes & offers'),
+                ),
+              ),
               const PopupMenuItem(
                 value: 'diagnostics',
                 child: ListTile(
@@ -1368,6 +1733,17 @@ class _TopBar extends StatelessWidget {
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(Icons.keyboard_outlined),
                   title: Text('Keyboard shortcuts'),
+                ),
+              ),
+              // How to use the till, in plain language. Written once in the web
+              // repo and compiled into this app, so it can never describe a
+              // button that was renamed there and not here.
+              const PopupMenuItem(
+                value: 'guide',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.menu_book_outlined),
+                  title: Text('User guide'),
                 ),
               ),
               const PopupMenuDivider(),

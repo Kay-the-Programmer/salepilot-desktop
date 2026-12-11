@@ -12,8 +12,10 @@ import '../../data/db/app_database.dart';
 import '../../data/models/store_settings.dart';
 import '../../shared/currency.dart';
 import '../pos/pos_data_controller.dart';
+import '../auth/auth_controller.dart';
 import '../subscription/subscription.dart';
 import 'dashboard_controller.dart';
+import 'scorecard_screen.dart';
 
 /// Admin dashboard. Bento layout, all data sourced from the local DB so the
 /// screen renders instantly and works offline.
@@ -28,6 +30,18 @@ class DashboardScreen extends ConsumerWidget {
     // render for a store the server would refuse.
     if (!ref.watch(subscriptionProvider).premiumUnlocked) {
       return const _DashboardLocked();
+    }
+    // Everything below computes the SHOP's money from the local database —
+    // revenue, profit, margin, inventory value. Unlike the web and the phone,
+    // nothing stops it: when the server refuses the store-wide totals this
+    // screen just falls back to local figures without a word, which is how a
+    // cashier at a Windows till came to be shown the shop's profit.
+    //
+    // So the gate is here, before any of it is built, and it sends them to
+    // their own figures rather than to a thinner version of this screen.
+    final user = ref.watch(authStateProvider).session?.user;
+    if (!(user?.canReadDashboard ?? false)) {
+      return const ScorecardScreen();
     }
     final statsAsync = ref.watch(dashboardStatsProvider);
     final settings =

@@ -143,6 +143,55 @@ class AppPrefs {
 
   Future<void> setOpenDrawerOnPrint(bool on) => _prefs.setBool(_kOpenDrawer, on);
 
+  // ---------------------------------------------------------------------------
+  // ZRA Smart Invoice
+  // ---------------------------------------------------------------------------
+
+  /// Whether the ZRA VSDC is installed on THIS computer.
+  ///
+  /// Per machine AND per shop, which is why the store id is part of the key.
+  /// ZRA's VSDC is a Java application on one named counter PC, and only that
+  /// machine can file: a till that claims a filing it cannot post has taken
+  /// that filing out of the right till's reach until the claim expires. The
+  /// same physical computer can be the fiscal machine for the shop it stands
+  /// in and have no business filing for another shop the account can reach.
+  ///
+  /// Three states, and the third is the useful one:
+  ///   true  — file from here.
+  ///   false — leave it to another till (either probed and found nothing, or
+  ///           the operator said so).
+  ///   null  — not known yet. The bridge finds out by asking the server where
+  ///           the VSDC is and knocking on the address.
+  bool? isZraFiscalDevice(String? storeId) =>
+      _prefs.getBool(_zraFiscalKey(storeId));
+
+  /// Pass null to forget the answer and have the bridge work it out again.
+  Future<void> setZraFiscalDevice(String? storeId, bool? value) async {
+    final key = _zraFiscalKey(storeId);
+    if (value == null) {
+      await _prefs.remove(key);
+      return;
+    }
+    await _prefs.setBool(key, value);
+  }
+
+  static String _zraFiscalKey(String? storeId) =>
+      'zra_fiscal_device_${storeId ?? 'none'}';
+
+  // ---------------------------------------------------------------------------
+  // Small raw cache.
+  //
+  // For payloads the app wants to show again while offline but must NOT
+  // recompute locally — the role scorecard, where a figure this terminal works
+  // out for itself would be one nobody can reconcile against the drawer. Kept
+  // generic and deliberately tiny: anything that grows belongs in the drift DB.
+  // ---------------------------------------------------------------------------
+
+  String? rawString(String key) => _prefs.getString(key);
+
+  Future<void> setRawString(String key, String value) =>
+      _prefs.setString(key, value);
+
   static Future<AppPrefs> load() async => AppPrefs(await SharedPreferences.getInstance());
 
   String? get apiBaseUrl {

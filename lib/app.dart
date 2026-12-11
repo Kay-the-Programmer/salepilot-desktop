@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'app_providers.dart';
 import 'core/config.dart';
 import 'core/theme.dart';
 import 'features/auth/auth_controller.dart';
@@ -58,6 +59,13 @@ class _SalePilotAppState extends ConsumerState<SalePilotApp> {
           final user = auth.session?.user;
           final Widget home;
           if (user != null && user.canPerformSales) {
+            // Start the ZRA bridge here rather than on the till screen: on the
+            // computer that has the VSDC, a sale made at another terminal still
+            // has to be filed from this one, whatever screen this one happens
+            // to be sitting on. Behind `canPerformSales` because that is the
+            // permission the queue routes carry — an inventory-only account
+            // would poll and be refused every thirty seconds.
+            ref.watch(zraBridgeProvider);
             home = const PosScreen();
           } else if (user != null && user.canViewInventory) {
             home = const InventoryScreen(isHome: true);

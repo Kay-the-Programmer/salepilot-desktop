@@ -40,6 +40,11 @@ dependencies:
   pdf: ^3.11.1
   printing: ^5.13.4
 
+  # The codes customers scan to order from their table. Pure Dart (no native
+  # build hook), and the same package the phone app uses, so a code drawn here
+  # and one drawn there are the same code.
+  qr_flutter: ^4.1.0
+
   # Misc
   uuid: ^4.5.1
   intl: ^0.20.1

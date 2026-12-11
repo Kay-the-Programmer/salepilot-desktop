@@ -82,6 +82,9 @@ class AuthState {
 }
 
 class AuthController extends StateNotifier<AuthState> {
+  /// Sign-out does not move `loading`, so it keeps its own re-entrancy flag.
+  bool _loggingOut = false;
+
   AuthController(this._repo) : super(const AuthState());
 
   final AuthRepository _repo;
@@ -136,6 +139,7 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<void> login(String email, String password) async {
+    if (state.loading) return;
     state = state.copyWith(loading: true, clearError: true);
     try {
       final session = await _repo.login(email: email, password: password);
@@ -159,6 +163,7 @@ class AuthController extends StateNotifier<AuthState> {
       );
       return;
     }
+    if (state.loading) return;
     state = state.copyWith(loading: true, clearError: true);
     try {
       final idToken = await GoogleSignInDesktop().obtainFirebaseIdToken();
@@ -181,6 +186,9 @@ class AuthController extends StateNotifier<AuthState> {
     required String email,
     required String password,
   }) async {
+    // Two clicks on Create account would otherwise register twice: the second
+    // comes back as "email already in use" on an account that was just made.
+    if (state.loading) return false;
     state = state.copyWith(loading: true, clearError: true);
     try {
       await _repo.register(name: name, email: email, password: password);
@@ -201,6 +209,9 @@ class AuthController extends StateNotifier<AuthState> {
     required String emailOtp,
     required String password,
   }) async {
+    // The OTP is single-use, so a second click spends it and the first reply
+    // is the one that gets refused.
+    if (state.loading) return false;
     state = state.copyWith(loading: true, clearError: true);
     try {
       final session = await _repo.verifyRegistration(
@@ -220,8 +231,14 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<void> logout() async {
-    await _repo.logout();
-    state = const AuthState();
+    if (_loggingOut) return;
+    _loggingOut = true;
+    try {
+      await _repo.logout();
+      state = const AuthState();
+    } finally {
+      _loggingOut = false;
+    }
   }
 
   void clear() {

@@ -10,7 +10,9 @@ import '../../data/models/product.dart';
 import '../../core/reorder.dart';
 import '../../data/models/store_settings.dart';
 import '../../shared/currency.dart';
+import '../../shared/tap_guard.dart';
 import '../auth/auth_controller.dart';
+import '../help/user_guide_screen.dart';
 import '../pos/pos_data_controller.dart';
 import 'inventory_controller.dart';
 import 'low_stock_pdf.dart';
@@ -34,7 +36,8 @@ class InventoryScreen extends ConsumerStatefulWidget {
   ConsumerState<InventoryScreen> createState() => _InventoryScreenState();
 }
 
-class _InventoryScreenState extends ConsumerState<InventoryScreen> {
+class _InventoryScreenState extends ConsumerState<InventoryScreen>
+    with TapGuard {
   final _searchCtrl = TextEditingController();
   bool _refreshing = false;
 
@@ -208,6 +211,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 );
               } else if (v == 'low-stock-pdf') {
                 _exportLowStockPdf(context);
+              } else if (v == 'guide') {
+                UserGuideScreen.show(context);
               }
             },
             itemBuilder: (_) => [
@@ -238,6 +243,24 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     SizedBox(width: 10),
                     Text(
                       'Low-stock report (PDF)',
+                      style:
+                          TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                    ),
+                  ],
+                ),
+              ),
+              // An inventory manager lands here rather than on the till, so the
+              // guide has to be reachable from this screen too — otherwise the
+              // only way to it is through a register they cannot use.
+              const PopupMenuItem(
+                value: 'guide',
+                height: 40,
+                child: Row(
+                  children: [
+                    Icon(Icons.menu_book_outlined, size: 16),
+                    SizedBox(width: 10),
+                    Text(
+                      'User guide',
                       style:
                           TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
                     ),
@@ -383,11 +406,11 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
+            onPressed: () => popOnce(ctx, false),
             child: const Text('Later'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
+            onPressed: () => popOnce(ctx, true),
             child: const Text('Retry now'),
           ),
         ],
@@ -397,7 +420,10 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     await ref.read(syncEngineProvider).retryDeadLetters();
   }
 
-  Future<void> _exportLowStockPdf(BuildContext context) async {
+  Future<void> _exportLowStockPdf(BuildContext context) =>
+      guard(() => _exportLowStockPdfGuarded(context), tag: 'low-stock-pdf');
+
+  Future<void> _exportLowStockPdfGuarded(BuildContext context) async {
     final settings =
         ref.read(posDataProvider).settings ?? StoreSettings();
     // Read the full active+archived product list once for the report. We
@@ -420,7 +446,10 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   /// hands off to the existing receive dialog with that product preselected.
   /// Mirrors the web app's flow, where receiving is initiated from inventory
   /// rather than buried per-row.
-  Future<void> _openReceiveFlow(BuildContext context) async {
+  Future<void> _openReceiveFlow(BuildContext context) =>
+      guard(() => _openReceiveFlowGuarded(context), tag: 'receive');
+
+  Future<void> _openReceiveFlowGuarded(BuildContext context) async {
     final settings =
         ref.read(posDataProvider).settings ?? StoreSettings();
     final picked = await ProductPickerDialog.show(
@@ -719,14 +748,14 @@ class _ProductList extends ConsumerWidget {
                   ),
                   actions: [
                     TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
+                      onPressed: () => popOnce(ctx, false),
                       child: const Text('Cancel'),
                     ),
                     FilledButton(
                       style: FilledButton.styleFrom(
                         backgroundColor: AppTokens.brandDanger,
                       ),
-                      onPressed: () => Navigator.pop(ctx, true),
+                      onPressed: () => popOnce(ctx, true),
                       child: const Text('Delete'),
                     ),
                   ],

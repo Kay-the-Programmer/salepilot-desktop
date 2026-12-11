@@ -233,6 +233,11 @@ final dashboardStatsProvider = Provider<AsyncValue<DashboardStats>>((ref) {
 /// Start/end dates (YYYY-MM-DD) for a range, matching the windows
 /// [computeDashboardStats] uses so the local and remote figures describe the
 /// same period.
+/// The selected period as the dates the server wants, for callers outside this
+/// file. The scorecard uses it so a cashier's "Last 7 days" covers exactly the
+/// days an owner's "Last 7 days" covers — one definition, not two.
+(String, String) scorecardRangeDates(DashboardRange range) => _rangeDates(range);
+
 (String, String) _rangeDates(DashboardRange range) {
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);

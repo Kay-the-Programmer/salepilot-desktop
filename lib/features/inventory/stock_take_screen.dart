@@ -7,6 +7,7 @@ import '../../core/branding.dart';
 import '../../core/theme.dart';
 import '../../data/db/app_database.dart';
 import '../../data/repositories/stock_take_repository.dart';
+import '../../shared/tap_guard.dart';
 
 /// Stock take (cycle count) screen.
 ///
@@ -21,7 +22,8 @@ class StockTakeScreen extends ConsumerStatefulWidget {
   ConsumerState<StockTakeScreen> createState() => _StockTakeScreenState();
 }
 
-class _StockTakeScreenState extends ConsumerState<StockTakeScreen> {
+class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
+    with TapGuard {
   final _searchCtrl = TextEditingController();
   String _query = '';
   bool _onlyUncounted = false;
@@ -165,6 +167,8 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen> {
   }
 
   Future<void> _start() async {
+    // Two clicks used to open two stock takes.
+    if (_busy) return;
     setState(() => _busy = true);
     try {
       await ref.read(stockTakeRepositoryProvider).start();
@@ -392,7 +396,10 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen> {
     );
   }
 
-  Future<void> _confirmDiscard() async {
+  Future<void> _confirmDiscard() =>
+      guard(_confirmDiscardGuarded, tag: 'discard');
+
+  Future<void> _confirmDiscardGuarded() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -403,14 +410,14 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => popOnce(ctx, false),
             child: const Text('Keep counting'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: AppTokens.brandDanger,
             ),
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () => popOnce(ctx, true),
             child: const Text('Discard'),
           ),
         ],
@@ -420,7 +427,12 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen> {
     await ref.read(stockTakeRepositoryProvider).cancel();
   }
 
-  Future<void> _confirmFinalize() async {
+  /// Guarded: the preview dialog is awaited before anything is applied, so a
+  /// double-click used to stack two confirmations and apply the counts twice.
+  Future<void> _confirmFinalize() =>
+      guard(_confirmFinalizeGuarded, tag: 'finalize');
+
+  Future<void> _confirmFinalizeGuarded() async {
     // Preview the changes before applying.
     final items = await ref.read(stockTakeItemsProvider.future);
     final varied = items
@@ -469,11 +481,11 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => popOnce(ctx, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () => popOnce(ctx, true),
             child: Text(varied.isEmpty ? 'End session' : 'Apply'),
           ),
         ],

@@ -6,12 +6,14 @@ import 'data/repositories/categories_repository.dart';
 import 'data/repositories/customers_repository.dart';
 import 'data/repositories/expenses_repository.dart';
 import 'data/repositories/products_repository.dart';
+import 'data/repositories/qr_orders_repository.dart';
 import 'data/repositories/returns_repository.dart';
 import 'data/repositories/sales_repository.dart';
 import 'data/repositories/settings_repository.dart';
 import 'data/repositories/stock_take_repository.dart';
 import 'data/repositories/tabs_repository.dart';
 import 'data/services/ai_service.dart';
+import 'data/services/zra_bridge.dart';
 import 'data/sync/sync_engine.dart';
 import 'features/auth/auth_controller.dart';
 
@@ -85,6 +87,15 @@ final Provider<TabsRepository> tabsRepositoryProvider =
       return TabsRepository(api: ref.watch(apiClientProvider));
     });
 
+/// Orders customers send in by scanning the code on their table, and the
+/// codes, offers and members behind them. No database here either: an order
+/// belongs to the floor, so it is read from and written to the server
+/// directly. See QrOrdersRepository.
+final Provider<QrOrdersRepository> qrOrdersRepositoryProvider =
+    Provider<QrOrdersRepository>((ref) {
+      return QrOrdersRepository(api: ref.watch(apiClientProvider));
+    });
+
 final Provider<SettingsRepository> settingsRepositoryProvider =
     Provider<SettingsRepository>((ref) {
       return SettingsRepository(
@@ -119,6 +130,29 @@ final Provider<SyncEngine> syncEngineProvider = Provider<SyncEngine>((ref) {
   ref.onDispose(engine.dispose);
   return engine;
 });
+
+/// The till's end of ZRA Smart Invoice.
+///
+/// Watches the active store because the VSDC belongs to one taxpayer: a store
+/// switch must tear the poller down and build the incoming shop's own, or a
+/// filing would be posted to a device registered to somebody else's TPIN.
+final Provider<ZraBridge> zraBridgeProvider = Provider<ZraBridge>((ref) {
+  final storeId = ref.watch(
+    authStateProvider.select((s) => s.session?.user.currentStoreId),
+  );
+  final bridge = ZraBridge(
+    api: ref.watch(apiClientProvider),
+    prefs: ref.watch(appPrefsProvider),
+    storeId: storeId,
+  );
+  ref.onDispose(bridge.dispose);
+  return bridge;
+});
+
+final StreamProvider<ZraStatus> zraStatusProvider =
+    StreamProvider<ZraStatus>((ref) {
+      return ref.watch(zraBridgeProvider).status;
+    });
 
 /// The counter's receipt printer. Per-machine, so it reads the local prefs
 /// rather than anything store-scoped.

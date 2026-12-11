@@ -68,6 +68,10 @@ class OpenTab {
     this.openedByName,
     this.note,
     this.saleId,
+    this.customerId,
+    this.customerName,
+    this.offerLabel,
+    this.offerDiscountPercent,
   });
 
   final String id;
@@ -77,6 +81,17 @@ class OpenTab {
   final String? openedByName;
   final String? note;
   final String? saleId;
+
+  /// Whose bill it is, when the table is a member who ordered from their own
+  /// phone. Carried onto the sale so it earns them their points.
+  final String? customerId;
+  final String? customerName;
+
+  /// A reward the customer has already been promised — "Birthday 10% off".
+  /// The till applies it as the sale's discount, so the bill they are handed
+  /// matches what their phone told them.
+  final String? offerLabel;
+  final double? offerDiscountPercent;
   final List<OpenTabItem> items;
   final double itemCount;
 
@@ -104,6 +119,11 @@ class OpenTab {
       openedByName: json['openedByName']?.toString(),
       note: json['note']?.toString(),
       saleId: json['saleId']?.toString(),
+      customerId: json['customerId']?.toString(),
+      customerName: json['customerName']?.toString(),
+      offerLabel: json['offerLabel']?.toString(),
+      offerDiscountPercent:
+          json['offerDiscountPercent'] == null ? null : _d(json['offerDiscountPercent']),
       items: raw is List
           ? raw.map((e) => OpenTabItem.fromJson(Map<String, dynamic>.from(e as Map))).toList()
           : const [],

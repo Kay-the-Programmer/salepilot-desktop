@@ -62,7 +62,11 @@ class ProductsRepository {
   Future<int>? _inFlightPull;
 
   Future<int> _pullFromServer() async {
-    final res = await api.get('/products');
+    // Room nights are products so a stay can be rung up and posted to the
+    // books, but they are not stock: no shelf, nothing to count, no reorder
+    // point. This app has no Rooms screen and cannot settle a stay, so they
+    // would only ever be a confusing line in the stock list.
+    final res = await api.get('/products?excludeRoomNights=true');
     final list = _requireList(res);
     // Locally-modified products are excluded from the write-back so an
     // optimistic edit isn't visibly reverted while its push is still queued.

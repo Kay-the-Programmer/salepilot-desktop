@@ -115,6 +115,26 @@ class AppUser {
         'superadmin',
       }.contains(role);
 
+  /// May this account be shown the shop's own money — revenue, profit, margin,
+  /// inventory value, the whole-store dashboard?
+  ///
+  /// This one matters more here than on the other two clients. The web and the
+  /// phone ask the server for their dashboard and get a 403 if they may not
+  /// have it; THIS app computes its dashboard from the local database, and
+  /// when `/reports/dashboard` refuses it falls back to those local figures
+  /// without a word. So a cashier at a Windows till was shown the shop's
+  /// profit and margin — not through a hole in the server, but because nothing
+  /// here ever asked whether they should see it.
+  ///
+  /// Mirrors `canReadDashboard` in salepilot/utils/rbac.ts and
+  /// `AppRoleX.canReadDashboard` in the phone app. Deny by default: an unknown
+  /// role gets the scorecard, which shows only what the server grants it.
+  bool get canReadDashboard => const {
+        'admin',
+        'superadmin',
+        'inventory_manager',
+      }.contains(role);
+
   /// Holds store-administration rights, which live in the web app. Used only to
   /// word messages ("ask your administrator" vs "open the web app"), never to
   /// unlock anything here.
