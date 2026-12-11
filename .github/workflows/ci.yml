@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    name: Analyze + tests
+    # This is a Windows till, and the suite has been verified green on
+    # Windows. Running it on a Linux runner would be cheaper but would be
+    # testing a platform the app never ships on.
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.44.0
+          channel: stable
+          cache: true
+
+      - name: Fetch dependencies
+        run: flutter pub get
+
+      # Gates on warnings and errors, not on style infos. A lint landing in a
+      # future SDK should not turn the build red and teach everyone to ignore
+      # it. This repo happens to be info-clean today as well.
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Tests
+        run: flutter test
