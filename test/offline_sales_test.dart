@@ -280,6 +280,40 @@ void main() {
     expect(row.synced, 1);
   });
 
+  for (final scenario in [
+    (423, 'a current server'),
+    (409, 'an older server'),
+  ]) {
+    test('a sale refused by closed books (${scenario.$2}) is parked, not synced',
+        () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((req) async {
+        req.response.statusCode = scenario.$1;
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(jsonEncode(
+            {'message': 'Books are closed', 'code': 'BOOKS_LOCKED'}));
+        await req.response.close();
+      });
+      final api = ApiClient(
+          baseUrl: 'http://${server.address.host}:${server.port}/api',
+          tokenProvider: () async => 't');
+      final repo = SalesRepository(
+          api: api, db: db, products: ProductsRepository(api: api, db: db));
+      await ringUpSale(repo);
+
+      final engine = SyncEngine(db: db, sales: repo, recoverOnStart: false);
+      addTearDown(engine.dispose);
+      await engine.drain();
+
+      expect(await db.unsyncedSales(), isNotEmpty,
+          reason: 'the server never recorded it');
+      final rows = await db.select(db.syncQueue).get();
+      expect(rows.where((r) => r.deadLetter == 1),
+          isNotEmpty, reason: 'parked where Diagnostics shows it');
+    });
+  }
+
   test('struggling entries are counted so they cannot sit unnoticed', () async {
     final repo = offlineRepo();
     await ringUpSale(repo);

@@ -158,6 +158,20 @@ class SalesRepository {
       return PushResult.done;
     } on ApiException catch (e) {
       final status = e.statusCode;
+      // The books are closed for the sale's date. Checked BEFORE the 409 rule:
+      // servers before 2026-12-17 answered a closed period with 409, the code
+      // that otherwise means "already recorded", so a refused sale was marked
+      // synced and silently never reached the books. Parked, visibly: waiting
+      // cannot reopen a period, a person has to.
+      final bodyCode = e.body is Map ? (e.body as Map)['code'] : null;
+      if (status == 423 || bodyCode == 'BOOKS_LOCKED') {
+        await db.markDeadLetter(
+          entry.id,
+          'Books are closed for this date — ask your accountant to reopen '
+          'the period, then retry. ${e.message}',
+        );
+        return PushResult.deadLettered;
+      }
       // 409 = server already has it; 404 on a DELETE = already gone. Both mean
       // server state already matches our intent → done.
       if (status == 409 || (status == 404 && method == 'DELETE')) {
