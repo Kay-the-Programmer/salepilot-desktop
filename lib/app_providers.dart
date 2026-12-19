@@ -13,7 +13,9 @@ import 'data/repositories/settings_repository.dart';
 import 'data/repositories/stock_take_repository.dart';
 import 'data/repositories/tabs_repository.dart';
 import 'data/services/ai_service.dart';
+import 'data/services/usage_beacon.dart';
 import 'data/services/zra_bridge.dart';
+import 'data/services/zra_receipt.dart';
 import 'data/sync/sync_engine.dart';
 import 'features/auth/auth_controller.dart';
 
@@ -67,6 +69,10 @@ final Provider<CategoriesRepository> categoriesRepositoryProvider =
 
 final Provider<AiService> aiServiceProvider = Provider<AiService>((ref) {
   return AiService(api: ref.watch(apiClientProvider));
+});
+
+final Provider<UsageBeacon> usageBeaconProvider = Provider<UsageBeacon>((ref) {
+  return UsageBeacon(api: ref.watch(apiClientProvider));
 });
 
 final Provider<StockTakeRepository> stockTakeRepositoryProvider =
@@ -157,7 +163,11 @@ final StreamProvider<ZraStatus> zraStatusProvider =
 /// The counter's receipt printer. Per-machine, so it reads the local prefs
 /// rather than anything store-scoped.
 final Provider<ReceiptPrinter> receiptPrinterProvider = Provider<ReceiptPrinter>((ref) {
-  return ReceiptPrinter(ref.watch(appPrefsProvider));
+  final api = ref.watch(apiClientProvider);
+  return ReceiptPrinter(
+    ref.watch(appPrefsProvider),
+    zraLookup: (saleId) => fetchZraReceipt(api, saleId),
+  );
 });
 
 final StreamProvider<SyncStatus> syncStatusProvider =

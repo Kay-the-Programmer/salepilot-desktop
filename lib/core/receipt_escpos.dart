@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../data/models/sale.dart';
 import '../data/models/store_settings.dart';
+import '../data/services/zra_receipt.dart';
 import '../shared/currency.dart';
 import 'app_prefs.dart';
 import 'escpos.dart';
@@ -19,6 +20,7 @@ Uint8List buildReceiptEscPos(
   required ReceiptPaperWidth paperWidth,
   String? attendedBy,
   bool openDrawer = false,
+  ZraReceipt? fiscal,
 }) {
   final columns = escPosColumns[paperWidth.millimetres] ?? 48;
   final b = EscPosBuilder(columns);
@@ -112,6 +114,38 @@ Uint8List buildReceiptEscPos(
   if (cash != null && cash > 0) {
     b.columnsRow('Cash', money(cash));
     b.columnsRow('Change', money(sale.changeDue ?? 0));
+  }
+
+  // ── ZRA Smart Invoice ── (same block as the web receipt)
+  // ZRA requires the rcptNo ON the receipt; it exists only once the VSDC has
+  // answered, so an earlier print says it is pending and a reprint carries it.
+  if (fiscal != null) {
+    b.rule().align(EscPosAlign.center).bold(true).line('ZRA SMART INVOICE').bold(false).align(EscPosAlign.left);
+    if (fiscal.isFiled) {
+      if (fiscal.sdcId != null) b.columnsRow('SDC ID', fiscal.sdcId!);
+      b.columnsRow('Invoice No', fiscal.rcptNo!);
+      if (fiscal.mrcNo != null) b.columnsRow('MRC', fiscal.mrcNo!);
+      if (fiscal.vsdcDate != null) b.columnsRow('Date', fiscal.vsdcDate!);
+      if (fiscal.intrlData != null) {
+        b.line('Internal data:');
+        for (final l in wrapEscPos(fiscal.intrlData!, columns)) {
+          b.line(l);
+        }
+      }
+      if (fiscal.rcptSign != null) {
+        b.line('Signature:');
+        for (final l in wrapEscPos(fiscal.rcptSign!, columns)) {
+          b.line(l);
+        }
+      }
+      if (fiscal.qrCodeUrl != null) {
+        b.align(EscPosAlign.center).qr(fiscal.qrCodeUrl!).align(EscPosAlign.left);
+      }
+    } else {
+      for (final l in wrapEscPos('Invoice No pending with ZRA. Ask for a reprint to receive it.', columns)) {
+        b.line(l);
+      }
+    }
   }
 
   // ── Footer ──

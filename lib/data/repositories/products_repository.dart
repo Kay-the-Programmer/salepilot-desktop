@@ -97,6 +97,7 @@ class ProductsRepository {
         boxCost: Value(p.boxCost),
         trackStock: Value(p.trackStock),
         taxClass: Value(p.taxClass),
+        itemKind: Value(p.itemKind),
       );
     }).toList();
     await db.transaction(() async {
@@ -413,6 +414,7 @@ class ProductsRepository {
           boxCost: Value(p.boxCost),
           trackStock: Value(p.trackStock),
         taxClass: Value(p.taxClass),
+        itemKind: Value(p.itemKind),
         ),
       ]);
 
@@ -446,6 +448,7 @@ class ProductsRepository {
         boxCost: row.boxCost,
         trackStock: row.trackStock,
         taxClass: row.taxClass,
+        itemKind: row.itemKind,
         updatedAt: row.updatedAt,
       );
 

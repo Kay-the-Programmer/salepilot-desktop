@@ -6,6 +6,7 @@ import 'package:printing/printing.dart';
 
 import '../data/models/sale.dart';
 import '../data/models/store_settings.dart';
+import '../data/services/zra_receipt.dart';
 import '../features/pos/receipt_pdf.dart';
 import 'app_prefs.dart';
 import 'escpos_transport.dart';
@@ -36,7 +37,11 @@ export 'escpos_transport.dart'
 /// The choice is per-machine, like the receipt mode: the printer is physically
 /// attached to THIS counter, not to the store.
 class ReceiptPrinter {
-  ReceiptPrinter(this._prefs);
+  ReceiptPrinter(this._prefs, {this.zraLookup});
+
+  /// Fetches a sale's ZRA Smart Invoice details (rcptNo, signature, QR) so the
+  /// receipt is compliant. Null in tests and where no API is wired.
+  final Future<ZraReceipt?> Function(String saleId)? zraLookup;
 
   final AppPrefs _prefs;
 
@@ -170,12 +175,15 @@ class ReceiptPrinter {
       return printDocument(doc);
     }
 
+    final lookup = zraLookup;
+    final fiscal = lookup == null ? null : await lookup(sale.transactionId);
     await printBytes(buildReceiptEscPos(
       sale,
       settings,
       paperWidth: paperWidth,
       attendedBy: attendedBy,
       openDrawer: openDrawer,
+      fiscal: fiscal,
     ));
   }
 

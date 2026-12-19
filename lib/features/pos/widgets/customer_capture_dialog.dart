@@ -1,33 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/phone.dart';
 import '../../../app_providers.dart';
 import '../../../core/theme.dart';
 import '../../../data/api/api_client.dart';
 import '../../../data/models/customer.dart';
 import '../cart_controller.dart';
-
-String _digits(String? value) => (value ?? '').replaceAll(RegExp(r'\D'), '');
-
-/// The part of a number that identifies the person, for comparing two numbers
-/// that were written differently.
-///
-/// 0977 123456 and +260 977 123456 are one phone, and a shop will write a
-/// regular's number both ways within the same week. The country code and the
-/// trunk "0" are the whole difference, so the comparison is on the last nine
-/// digits. Mirrors the web till and the match the server makes when a sale
-/// lands, so no two of them disagree about whether two numbers are the same
-/// person.
-String _phoneKey(String? value) {
-  final digits = _digits(value);
-  return digits.length > 9 ? digits.substring(digits.length - 9) : digits;
-}
-
-/// Are these two numbers the same person's? Blank and too-short never match.
-bool _samePhone(String? a, String? b) {
-  final key = _phoneKey(a);
-  return key.length >= 7 && key == _phoneKey(b);
-}
 
 /// Who the sale is for — found, or taken down at the counter and saved.
 ///
@@ -86,7 +65,7 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
     super.dispose();
   }
 
-  String get _phoneDigits => _digits(_phone.text);
+  String get _phoneDigits => phoneDigits(_phone.text);
   String get _typedName => _name.text.trim();
 
   /// A number is enough on its own — the customer is then named the way the
@@ -108,11 +87,11 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
           // Found by however the number was written: the shop's copy may be
           // in local form and the one being typed international, or the other
           // way round.
-          final needle = _phoneKey(_phone.text).replaceFirst(RegExp(r'^0+'), '');
+          final needle = phoneKey(_phone.text).replaceFirst(RegExp(r'^0+'), '');
           final byPhone = _phoneDigits.length >= 3 &&
-              _digits(c.phone).isNotEmpty &&
-              (_digits(c.phone).contains(_phoneDigits) ||
-                  (needle.length >= 3 && _phoneKey(c.phone).contains(needle)));
+              phoneDigits(c.phone).isNotEmpty &&
+              (phoneDigits(c.phone).contains(_phoneDigits) ||
+                  (needle.length >= 3 && phoneKey(c.phone).contains(needle)));
           final byName = name.length >= 2 &&
               (c.name.toLowerCase().contains(name) ||
                   (c.email ?? '').toLowerCase().contains(name));
@@ -140,7 +119,7 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
     // a second record for the same person.
     if (_phoneDigits.length >= 7) {
       for (final existing in widget.customers) {
-        if (_samePhone(existing.phone, _phone.text)) {
+        if (samePhone(existing.phone, _phone.text)) {
           _attach(existing);
           return;
         }

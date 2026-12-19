@@ -213,6 +213,17 @@ class $ProductsTable extends Products
     requiredDuringInsert: false,
     defaultValue: const Constant('standard'),
   );
+  static const VerificationMeta _itemKindMeta = const VerificationMeta(
+    'itemKind',
+  );
+  @override
+  late final GeneratedColumn<String> itemKind = GeneratedColumn<String>(
+    'item_kind',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -234,6 +245,7 @@ class $ProductsTable extends Products
     updatedAt,
     trackStock,
     taxClass,
+    itemKind,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -383,6 +395,12 @@ class $ProductsTable extends Products
         taxClass.isAcceptableOrUnknown(data['tax_class']!, _taxClassMeta),
       );
     }
+    if (data.containsKey('item_kind')) {
+      context.handle(
+        _itemKindMeta,
+        itemKind.isAcceptableOrUnknown(data['item_kind']!, _itemKindMeta),
+      );
+    }
     return context;
   }
 
@@ -468,6 +486,10 @@ class $ProductsTable extends Products
         DriftSqlType.string,
         data['${effectivePrefix}tax_class'],
       )!,
+      itemKind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}item_kind'],
+      ),
     );
   }
 
@@ -511,6 +533,10 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
   /// by line. Defaults to standard, which is what every product was taxed as
   /// before the column existed.
   final String taxClass;
+
+  /// What the item is: 'stock', 'made_to_order', 'ingredient' or 'room'. Null
+  /// until the next catalog pull from a server that says.
+  final String? itemKind;
   const ProductRow({
     required this.id,
     required this.name,
@@ -531,6 +557,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     this.updatedAt,
     required this.trackStock,
     required this.taxClass,
+    this.itemKind,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -570,6 +597,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     }
     map['track_stock'] = Variable<bool>(trackStock);
     map['tax_class'] = Variable<String>(taxClass);
+    if (!nullToAbsent || itemKind != null) {
+      map['item_kind'] = Variable<String>(itemKind);
+    }
     return map;
   }
 
@@ -610,6 +640,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
           : Value(updatedAt),
       trackStock: Value(trackStock),
       taxClass: Value(taxClass),
+      itemKind: itemKind == null && nullToAbsent
+          ? const Value.absent()
+          : Value(itemKind),
     );
   }
 
@@ -638,6 +671,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       updatedAt: serializer.fromJson<String?>(json['updatedAt']),
       trackStock: serializer.fromJson<bool>(json['trackStock']),
       taxClass: serializer.fromJson<String>(json['taxClass']),
+      itemKind: serializer.fromJson<String?>(json['itemKind']),
     );
   }
   @override
@@ -663,6 +697,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       'updatedAt': serializer.toJson<String?>(updatedAt),
       'trackStock': serializer.toJson<bool>(trackStock),
       'taxClass': serializer.toJson<String>(taxClass),
+      'itemKind': serializer.toJson<String?>(itemKind),
     };
   }
 
@@ -686,6 +721,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     Value<String?> updatedAt = const Value.absent(),
     bool? trackStock,
     String? taxClass,
+    Value<String?> itemKind = const Value.absent(),
   }) => ProductRow(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -706,6 +742,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
     trackStock: trackStock ?? this.trackStock,
     taxClass: taxClass ?? this.taxClass,
+    itemKind: itemKind.present ? itemKind.value : this.itemKind,
   );
   ProductRow copyWithCompanion(ProductsCompanion data) {
     return ProductRow(
@@ -742,6 +779,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
           ? data.trackStock.value
           : this.trackStock,
       taxClass: data.taxClass.present ? data.taxClass.value : this.taxClass,
+      itemKind: data.itemKind.present ? data.itemKind.value : this.itemKind,
     );
   }
 
@@ -766,7 +804,8 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
           ..write('boxCost: $boxCost, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('trackStock: $trackStock, ')
-          ..write('taxClass: $taxClass')
+          ..write('taxClass: $taxClass, ')
+          ..write('itemKind: $itemKind')
           ..write(')'))
         .toString();
   }
@@ -792,6 +831,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     updatedAt,
     trackStock,
     taxClass,
+    itemKind,
   );
   @override
   bool operator ==(Object other) =>
@@ -815,7 +855,8 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
           other.boxCost == this.boxCost &&
           other.updatedAt == this.updatedAt &&
           other.trackStock == this.trackStock &&
-          other.taxClass == this.taxClass);
+          other.taxClass == this.taxClass &&
+          other.itemKind == this.itemKind);
 }
 
 class ProductsCompanion extends UpdateCompanion<ProductRow> {
@@ -838,6 +879,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
   final Value<String?> updatedAt;
   final Value<bool> trackStock;
   final Value<String> taxClass;
+  final Value<String?> itemKind;
   final Value<int> rowid;
   const ProductsCompanion({
     this.id = const Value.absent(),
@@ -859,6 +901,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     this.updatedAt = const Value.absent(),
     this.trackStock = const Value.absent(),
     this.taxClass = const Value.absent(),
+    this.itemKind = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ProductsCompanion.insert({
@@ -881,6 +924,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     this.updatedAt = const Value.absent(),
     this.trackStock = const Value.absent(),
     this.taxClass = const Value.absent(),
+    this.itemKind = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -907,6 +951,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     Expression<String>? updatedAt,
     Expression<bool>? trackStock,
     Expression<String>? taxClass,
+    Expression<String>? itemKind,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -929,6 +974,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
       if (updatedAt != null) 'updated_at': updatedAt,
       if (trackStock != null) 'track_stock': trackStock,
       if (taxClass != null) 'tax_class': taxClass,
+      if (itemKind != null) 'item_kind': itemKind,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -953,6 +999,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     Value<String?>? updatedAt,
     Value<bool>? trackStock,
     Value<String>? taxClass,
+    Value<String?>? itemKind,
     Value<int>? rowid,
   }) {
     return ProductsCompanion(
@@ -975,6 +1022,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
       updatedAt: updatedAt ?? this.updatedAt,
       trackStock: trackStock ?? this.trackStock,
       taxClass: taxClass ?? this.taxClass,
+      itemKind: itemKind ?? this.itemKind,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1039,6 +1087,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     if (taxClass.present) {
       map['tax_class'] = Variable<String>(taxClass.value);
     }
+    if (itemKind.present) {
+      map['item_kind'] = Variable<String>(itemKind.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1067,6 +1118,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
           ..write('updatedAt: $updatedAt, ')
           ..write('trackStock: $trackStock, ')
           ..write('taxClass: $taxClass, ')
+          ..write('itemKind: $itemKind, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5261,6 +5313,7 @@ typedef $$ProductsTableCreateCompanionBuilder =
       Value<String?> updatedAt,
       Value<bool> trackStock,
       Value<String> taxClass,
+      Value<String?> itemKind,
       Value<int> rowid,
     });
 typedef $$ProductsTableUpdateCompanionBuilder =
@@ -5284,6 +5337,7 @@ typedef $$ProductsTableUpdateCompanionBuilder =
       Value<String?> updatedAt,
       Value<bool> trackStock,
       Value<String> taxClass,
+      Value<String?> itemKind,
       Value<int> rowid,
     });
 
@@ -5388,6 +5442,11 @@ class $$ProductsTableFilterComposer
 
   ColumnFilters<String> get taxClass => $composableBuilder(
     column: $table.taxClass,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get itemKind => $composableBuilder(
+    column: $table.itemKind,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -5495,6 +5554,11 @@ class $$ProductsTableOrderingComposer
     column: $table.taxClass,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get itemKind => $composableBuilder(
+    column: $table.itemKind,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ProductsTableAnnotationComposer
@@ -5576,6 +5640,9 @@ class $$ProductsTableAnnotationComposer
 
   GeneratedColumn<String> get taxClass =>
       $composableBuilder(column: $table.taxClass, builder: (column) => column);
+
+  GeneratedColumn<String> get itemKind =>
+      $composableBuilder(column: $table.itemKind, builder: (column) => column);
 }
 
 class $$ProductsTableTableManager
@@ -5628,6 +5695,7 @@ class $$ProductsTableTableManager
                 Value<String?> updatedAt = const Value.absent(),
                 Value<bool> trackStock = const Value.absent(),
                 Value<String> taxClass = const Value.absent(),
+                Value<String?> itemKind = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ProductsCompanion(
                 id: id,
@@ -5649,6 +5717,7 @@ class $$ProductsTableTableManager
                 updatedAt: updatedAt,
                 trackStock: trackStock,
                 taxClass: taxClass,
+                itemKind: itemKind,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5672,6 +5741,7 @@ class $$ProductsTableTableManager
                 Value<String?> updatedAt = const Value.absent(),
                 Value<bool> trackStock = const Value.absent(),
                 Value<String> taxClass = const Value.absent(),
+                Value<String?> itemKind = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ProductsCompanion.insert(
                 id: id,
@@ -5693,6 +5763,7 @@ class $$ProductsTableTableManager
                 updatedAt: updatedAt,
                 trackStock: trackStock,
                 taxClass: taxClass,
+                itemKind: itemKind,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

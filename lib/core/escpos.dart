@@ -132,6 +132,20 @@ class EscPosBuilder {
     return this;
   }
 
+  /// A QR symbol (GS ( k, model 2) — the ZRA verification link. Mirrors the
+  /// web builder byte for byte. ASCII only; skipped if empty or too long.
+  EscPosBuilder qr(String value) {
+    final data = value.codeUnits.where((c) => c >= 0x20 && c < 0x7f).toList();
+    if (data.isEmpty || data.length > 700) return this;
+    final len = data.length + 3;
+    _bytes.addAll([_gs, 0x28, 0x6b, 4, 0, 0x31, 0x41, 0x32, 0x00]);
+    _bytes.addAll([_gs, 0x28, 0x6b, 3, 0, 0x31, 0x43, 0x05]);
+    _bytes.addAll([_gs, 0x28, 0x6b, 3, 0, 0x31, 0x45, 0x31]);
+    _bytes.addAll([_gs, 0x28, 0x6b, len & 0xff, len >> 8, 0x31, 0x50, 0x30, ...data]);
+    _bytes.addAll([_gs, 0x28, 0x6b, 3, 0, 0x31, 0x51, 0x30]);
+    return this;
+  }
+
   Uint8List build() => Uint8List.fromList(_bytes);
 }
 

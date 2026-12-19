@@ -60,7 +60,7 @@ class DashboardScreen extends ConsumerWidget {
           children: const [
             SalePilotLogo.icon(size: 26),
             SizedBox(width: AppTokens.s3),
-            Text('Dashboard'),
+            Text('Today'),
           ],
         ),
       ),
@@ -101,7 +101,7 @@ class _DashboardLocked extends StatelessWidget {
           children: const [
             SalePilotLogo.icon(size: 26),
             SizedBox(width: AppTokens.s3),
-            Text('Dashboard'),
+            Text('Today'),
           ],
         ),
       ),

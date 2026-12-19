@@ -6,6 +6,7 @@ import 'core/config.dart';
 import 'core/theme.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/auth/login_screen.dart';
+import 'features/auth/store_setup_screen.dart';
 import 'features/inventory/inventory_screen.dart';
 import 'features/pos/pos_screen.dart';
 import 'features/subscription/subscription.dart';
@@ -42,6 +43,7 @@ class _SalePilotAppState extends ConsumerState<SalePilotApp> {
             return const Scaffold(body: Center(child: CircularProgressIndicator()));
           }
           if (!auth.isAuthed) return const LoginScreen();
+          if (auth.session!.user.needsStoreSetup) return const StoreSetupScreen();
 
           // SalePilot is a paid product: once a subscription lapses past its
           // grace window the backend refuses every store route, so the till

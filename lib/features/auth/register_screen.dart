@@ -4,14 +4,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/branding.dart';
 import '../../core/theme.dart';
+import '../../data/api/api_client.dart';
 import 'auth_controller.dart';
 
 /// Two-step "Create your account":
 ///   1. Collect name/email/password → POST /auth/register (emails an OTP).
 ///   2. Enter the emailed OTP → verify + sign in. On success the root router
 ///      shows the POS screen, so we just pop this route.
+///
+/// Opened with [verifyEmail] and [verifyPassword] it starts at step 2, for a
+/// sign-in refused because the address was never confirmed.
 class RegisterScreen extends ConsumerStatefulWidget {
-  const RegisterScreen({super.key});
+  const RegisterScreen({super.key, this.verifyEmail, this.verifyPassword});
+
+  final String? verifyEmail;
+  final String? verifyPassword;
 
   @override
   ConsumerState<RegisterScreen> createState() => _RegisterScreenState();
@@ -20,11 +27,13 @@ class RegisterScreen extends ConsumerStatefulWidget {
 class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
-  final _emailCtrl = TextEditingController();
-  final _passwordCtrl = TextEditingController();
+  late final _emailCtrl = TextEditingController(text: widget.verifyEmail);
+  late final _passwordCtrl = TextEditingController(text: widget.verifyPassword);
   final _otpCtrl = TextEditingController();
   bool _obscure = true;
-  bool _otpSent = false;
+  late bool _otpSent = widget.verifyEmail != null;
+  bool _resending = false;
+  String? _resent;
 
   @override
   void dispose() {
@@ -55,8 +64,33 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     // On success the authState flips to signed-in and the listener below pops.
   }
 
+  Future<void> _resend() async {
+    if (_resending) return;
+    setState(() {
+      _resending = true;
+      _resent = null;
+    });
+    String said;
+    try {
+      await ref.read(authRepositoryProvider).resendVerification(_emailCtrl.text.trim());
+      said = 'A new code is on its way.';
+    } on ApiException catch (e) {
+      said = e.message;
+    }
+    if (!mounted) return;
+    setState(() {
+      _resending = false;
+      _resent = said;
+    });
+  }
+
   void _editEmail() {
     ref.read(authStateProvider.notifier).clearError();
+    // Came from the sign-in screen: that is where the address is typed.
+    if (widget.verifyEmail != null) {
+      Navigator.of(context).maybePop();
+      return;
+    }
     setState(() => _otpSent = false);
   }
 
@@ -264,6 +298,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12, height: 1.5),
         ),
         const SizedBox(height: AppTokens.s2),
+        if (_resent != null)
+          Text(_resent!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13)),
+        TextButton(
+          onPressed: auth.loading || _resending ? null : _resend,
+          child: Text(_resending ? 'Sending…' : 'Send the code again'),
+        ),
         TextButton(
           onPressed: auth.loading ? null : _editEmail,
           child: const Text('Use a different email'),

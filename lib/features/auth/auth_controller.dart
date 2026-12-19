@@ -52,13 +52,18 @@ final Provider<AuthRepository> authRepositoryProvider = Provider<AuthRepository>
 });
 
 class AuthState {
-  const AuthState({this.session, this.loading = false, this.error, this.accessBlockedReason});
+  const AuthState({this.session, this.loading = false, this.error, this.accessBlockedReason, this.unverifiedEmail});
   final AuthSession? session;
   final bool loading;
   final String? error;
   /// Set when the server returned a store/subscription 403 mid-session — the
   /// subscription gate uses this to block access even if cached status looked ok.
   final String? accessBlockedReason;
+
+  /// The address a sign-in was just refused for because its email has never
+  /// been confirmed. The server has sent it a fresh code, so the next step is
+  /// asking for that code, not printing the refusal.
+  final String? unverifiedEmail;
 
   bool get isAuthed => session != null;
 
@@ -145,10 +150,51 @@ class AuthController extends StateNotifier<AuthState> {
       final session = await _repo.login(email: email, password: password);
       state = AuthState(session: session);
     } on ApiException catch (e) {
+      final body = e.body;
+      if (e.statusCode == 403 &&
+          body is Map &&
+          (body['code'] == 'EMAIL_NOT_VERIFIED' || body['requiresVerification'] == true)) {
+        state = AuthState(unverifiedEmail: '${body['email'] ?? email}');
+        return;
+      }
       state = state.copyWith(loading: false, error: e.message);
     } catch (e) {
       state = state.copyWith(loading: false, error: e.toString());
     }
+  }
+
+  /// Open a shop for an account that has none. Returns true when it is open,
+  /// at which point the app moves on to the till by itself.
+  Future<bool> registerStore({
+    required String name,
+    required List<String> businessTypes,
+    String? phone,
+    String? address,
+    String? referralCode,
+  }) async {
+    final session = state.session;
+    if (session == null || state.loading) return false;
+    state = state.copyWith(loading: true, clearError: true);
+    try {
+      if (await _repo.isStoreNameTaken(name)) {
+        state = state.copyWith(loading: false, error: 'A shop with that name already exists. Choose another.');
+        return false;
+      }
+      final user = await _repo.registerStore(
+        name: name,
+        businessTypes: businessTypes,
+        phone: phone,
+        address: address,
+        referralCode: referralCode,
+      );
+      state = AuthState(session: AuthSession(user: user, token: session.token));
+      return true;
+    } on ApiException catch (e) {
+      state = state.copyWith(loading: false, error: e.message);
+    } catch (e) {
+      state = state.copyWith(loading: false, error: e.toString());
+    }
+    return false;
   }
 
   /// Runs the desktop Google OAuth flow (system browser + loopback), exchanges

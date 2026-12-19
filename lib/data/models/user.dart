@@ -84,6 +84,12 @@ class AppUser {
   // difference is surfaced to the user.
   // ---------------------------------------------------------------------------
 
+  /// Signed in, but no shop yet. A superadmin, a marketplace customer and a
+  /// supplier never have one of their own, so it is not asked of them.
+  bool get needsStoreSetup =>
+      (currentStoreId ?? '').isEmpty &&
+      !const {'superadmin', 'customer', 'supplier'}.contains(role);
+
   /// Ring up sales at the till. `sales:perform` — admin and staff only.
   /// An inventory manager runs the stockroom and does not work the register.
   bool get canPerformSales => const {

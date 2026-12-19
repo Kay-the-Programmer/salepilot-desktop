@@ -42,6 +42,12 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
   bool _refreshing = false;
 
   @override
+  void initState() {
+    super.initState();
+    ref.read(usageBeaconProvider).opened('inv');
+  }
+
+  @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
@@ -98,7 +104,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
           children: [
             const SalePilotLogo.icon(size: 26),
             const SizedBox(width: AppTokens.s3),
-            const Text('Inventory'),
+            const Text('Stock'),
             const SizedBox(width: AppTokens.s2),
             // "Pending sync" pill — visible only when there are queued adjustments.
             pending.when(

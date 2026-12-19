@@ -19,6 +19,7 @@ class Product {
     this.unitsPerBox,
     this.boxCost,
     this.trackStock = true,
+    this.itemKind,
     String taxClass = 'standard',
     this.updatedAt,
   }) : taxClass = normalizeTaxClass(taxClass);
@@ -51,6 +52,15 @@ class Product {
   /// product that predates the field keeps counting.
   final bool trackStock;
 
+  /// What the item is: 'stock', 'made_to_order', 'ingredient' or 'room'. Null
+  /// from a server, or a cached row, older than item kinds.
+  final String? itemKind;
+
+  /// May be rung up at the till on its own. An ingredient is bought and
+  /// counted, so it stays in Stock, but the server refuses to sell it — and a
+  /// refusal that arrives when an offline sale syncs is far too late.
+  bool get sellsAtTill => itemKind != 'ingredient' && itemKind != 'room';
+
   /// How this product is taxed: 'standard', 'zero' or 'exempt'.
   ///
   /// Zero-rated and exempt both attract no tax but are reported differently on
@@ -82,6 +92,7 @@ class Product {
     int? unitsPerBox,
     double? boxCost,
     bool? trackStock,
+    String? itemKind,
     String? taxClass,
     String? updatedAt,
   }) {
@@ -103,6 +114,7 @@ class Product {
       unitsPerBox: unitsPerBox ?? this.unitsPerBox,
       boxCost: boxCost ?? this.boxCost,
       trackStock: trackStock ?? this.trackStock,
+      itemKind: itemKind ?? this.itemKind,
       taxClass: taxClass ?? this.taxClass,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -161,6 +173,7 @@ class Product {
       // Absent means tracked. A till talking to a server that predates the
       // field must not quietly switch stock control off for the whole catalog.
       trackStock: _toBool(json['trackStock'] ?? json['track_stock'], true),
+      itemKind: (json['itemKind'] ?? json['item_kind'])?.toString(),
       taxClass: '${json['taxClass'] ?? json['tax_class'] ?? 'standard'}',
       updatedAt: json['updatedAt']?.toString(),
     );
@@ -184,6 +197,7 @@ class Product {
         if (unitsPerBox != null) 'unitsPerCarton': unitsPerBox,
         if (boxCost != null) 'cartonPrice': boxCost,
         'trackStock': trackStock,
+        if (itemKind != null) 'itemKind': itemKind,
         'taxClass': taxClass,
         if (updatedAt != null) 'updatedAt': updatedAt,
       };
