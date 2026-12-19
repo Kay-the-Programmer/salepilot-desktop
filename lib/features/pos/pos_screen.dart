@@ -12,6 +12,7 @@ import '../../core/tax/tax_engine.dart';
 import '../../core/receipt_printer.dart';
 import '../../core/app_prefs.dart';
 import '../../core/branding.dart';
+import '../../core/phone.dart';
 import '../../core/theme.dart';
 import '../../shared/currency.dart';
 import '../../data/models/category.dart';
@@ -110,6 +111,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       ref.read(posDataProvider.notifier).initialize();
       ref.read(syncEngineProvider); // instantiate
       _startWatchingTableOrders();
+      ref.read(usageBeaconProvider).opened('pos');
     });
   }
 
@@ -268,6 +270,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                   case 'history':
                     _withModal(() => SalesHistoryScreen.show(context));
                   case 'scorecard':
+                    ref.read(usageBeaconProvider).opened('reports');
                     _withModal(() => Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => const ScorecardScreen(),
@@ -352,7 +355,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                 child: ValueListenableBuilder<String>(
                   valueListenable: _query,
                   builder: (context, query, _) {
-                    final filtered = _filter(data.products, query);
+                    // Not ingredients: they are kitchen stock, never sold.
+                    final sellable = data.products.where((p) => p.sellsAtTill).toList();
+                    final filtered = _filter(sellable, query);
                     return Column(
                       children: [
                         Padding(
@@ -361,7 +366,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                             controller: _searchCtrl,
                             focusNode: _searchFocus,
                             onChanged: (v) => _query.value = v,
-                            onSubmitted: (_) => _addFromSearch(data.products, query),
+                            onSubmitted: (_) => _addFromSearch(sellable, query),
                             onClear: () {
                               _searchCtrl.clear();
                               _query.value = '';
@@ -498,7 +503,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   List<Category> _menuSections(PosDataState data) {
     final sellable = <String>{
       for (final p in data.products)
-        if (p.isActive && p.price > 0 && p.categoryId != null) p.categoryId!,
+        if (p.isActive && p.sellsAtTill && p.price > 0 && p.categoryId != null) p.categoryId!,
     };
     final sections = data.categories
         .where((c) => !c.isHidden && sellable.contains(c.id))
@@ -575,6 +580,12 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
   void _handleScan(String code, List<Product> products, StoreSettings settings) {
     final trimmed = code.trim();
+    // A member's card, not a product: it says who the sale is for.
+    final member = memberCardNumber(trimmed);
+    if (member != null) {
+      _attachCard(member);
+      return;
+    }
     final product = findProductForCode(trimmed, products);
     if (product == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -583,6 +594,24 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       return;
     }
     _addProduct(product);
+  }
+
+  void _attachCard(String number) {
+    if (number.isEmpty) {
+      _say('That card could not be read. Key the number in instead.');
+      return;
+    }
+    final cart = ref.read(cartProvider.notifier);
+    final known = ref
+        .read(posDataProvider)
+        .customers
+        .where((c) => samePhone(c.phone, number))
+        .firstOrNull;
+    cart.setCustomer(known);
+    // Unknown here is not unknown to the shop: the number rides on the sale
+    // and the server finds or writes the customer when it lands.
+    if (known == null) cart.setCustomerPhone(number);
+    _say(known == null ? 'Member added to this sale.' : '${known.name} is on this sale.');
   }
 
   /// Park the cart. Any table order in it goes back to the queue first: a
@@ -1504,7 +1533,7 @@ class _TopBar extends StatelessWidget {
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: -0.2),
               ),
               Text(
-                'Point of Sale',
+                'Till',
                 style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
               ),
             ],
@@ -1619,7 +1648,7 @@ class _TopBar extends StatelessWidget {
                   child: ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(Icons.inventory_2_outlined),
-                    title: Text('Inventory'),
+                    title: Text('Stock'),
                   ),
                 ),
                 const PopupMenuDivider(),

@@ -90,6 +90,45 @@ class AuthRepository {
     return login(email: email, password: password);
   }
 
+  /// Email a fresh code to an address that has not been verified yet.
+  Future<void> resendVerification(String email) =>
+      api.post('/auth/resend-verification', body: {'email': email});
+
+  /// Email a link for choosing a new password. The link opens the website,
+  /// which is where the new password is typed.
+  Future<void> forgotPassword(String email) =>
+      api.post('/auth/forgot-password', body: {'email': email});
+
+  Future<bool> isStoreNameTaken(String name) async {
+    try {
+      final res = await api.get('/stores/check-name', query: {'name': name});
+      return res is Map && res['exists'] == true;
+    } on ApiException {
+      // Only a courtesy check: registering refuses a taken name anyway.
+      return false;
+    }
+  }
+
+  /// Open this account's shop. The server makes the account its owner and
+  /// starts the free trial, so the profile is re-read straight after.
+  Future<AppUser> registerStore({
+    required String name,
+    required List<String> businessTypes,
+    String? phone,
+    String? address,
+    String? referralCode,
+  }) async {
+    String? given(String? v) => (v == null || v.trim().isEmpty) ? null : v.trim();
+    await api.post('/stores/register', body: {
+      'name': name,
+      'businessTypes': businessTypes,
+      'phone': ?given(phone),
+      'address': ?given(address),
+      'referralCode': ?given(referralCode)?.toUpperCase(),
+    });
+    return refreshMe();
+  }
+
   Future<AuthSession?> restoreSession() async {
     final token = await store.readToken();
     final userRaw = await store.readUserJson();

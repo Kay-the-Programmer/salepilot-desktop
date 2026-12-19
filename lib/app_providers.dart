@@ -13,6 +13,7 @@ import 'data/repositories/settings_repository.dart';
 import 'data/repositories/stock_take_repository.dart';
 import 'data/repositories/tabs_repository.dart';
 import 'data/services/ai_service.dart';
+import 'data/services/usage_beacon.dart';
 import 'data/services/zra_bridge.dart';
 import 'data/services/zra_receipt.dart';
 import 'data/sync/sync_engine.dart';
@@ -68,6 +69,10 @@ final Provider<CategoriesRepository> categoriesRepositoryProvider =
 
 final Provider<AiService> aiServiceProvider = Provider<AiService>((ref) {
   return AiService(api: ref.watch(apiClientProvider));
+});
+
+final Provider<UsageBeacon> usageBeaconProvider = Provider<UsageBeacon>((ref) {
+  return UsageBeacon(api: ref.watch(apiClientProvider));
 });
 
 final Provider<StockTakeRepository> stockTakeRepositoryProvider =

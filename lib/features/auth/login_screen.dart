@@ -8,6 +8,7 @@ import '../../core/config.dart';
 import '../../core/theme.dart';
 import '../../shared/tap_guard.dart';
 import 'auth_controller.dart';
+import 'forgot_password_dialog.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -36,6 +37,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           _emailCtrl.text.trim(),
           _passwordCtrl.text,
         );
+    if (!mounted) return;
+    final unverified = ref.read(authStateProvider).unverifiedEmail;
+    if (unverified == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => RegisterScreen(
+          verifyEmail: unverified,
+          verifyPassword: _passwordCtrl.text,
+        ),
+      ),
+    );
   }
 
   @override
@@ -319,6 +331,18 @@ class _LoginForm extends ConsumerWidget {
             ),
             validator: (v) => (v == null || v.isEmpty) ? 'Password is required' : null,
             onFieldSubmitted: (_) => onSubmit(),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: loading
+                  ? null
+                  : () => showDialog<void>(
+                        context: context,
+                        builder: (_) => ForgotPasswordDialog(email: emailCtrl.text.trim()),
+                      ),
+              child: const Text('Forgot password?'),
+            ),
           ),
           if (error != null) ...[
             const SizedBox(height: AppTokens.s4),

@@ -203,6 +203,9 @@ class CartController extends StateNotifier<CartState> {
   /// Returns null on success, or a reason string on failure (e.g. out of stock).
   String? addProduct(Product product) {
     if (!product.isActive) return 'Product is archived';
+    if (!product.sellsAtTill) {
+      return 'An ingredient is cooked, not sold. Sell the dish it goes into.';
+    }
     final step = product.step;
     final existing = state.items.where((i) => i.productId == product.id).toList();
     final inCart = existing.isEmpty ? 0.0 : existing.first.quantity;

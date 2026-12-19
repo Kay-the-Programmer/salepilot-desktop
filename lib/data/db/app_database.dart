@@ -43,6 +43,10 @@ class Products extends Table {
   /// before the column existed.
   TextColumn get taxClass => text().withDefault(const Constant('standard'))();
 
+  /// What the item is: 'stock', 'made_to_order', 'ingredient' or 'room'. Null
+  /// until the next catalog pull from a server that says.
+  TextColumn get itemKind => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -197,7 +201,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -229,6 +233,10 @@ class AppDatabase extends _$AppDatabase {
         // already being taxed, so an existing till's totals do not move until
         // the catalog actually says a product is zero-rated or exempt.
         await m.addColumn(products, products.taxClass);
+      }
+      if (from < 7) {
+        // Ingredients: kitchen stock the till must not offer for sale.
+        await m.addColumn(products, products.itemKind);
       }
     },
     beforeOpen: (details) async {
