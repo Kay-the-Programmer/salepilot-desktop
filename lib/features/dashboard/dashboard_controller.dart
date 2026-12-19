@@ -78,14 +78,14 @@ class DashboardStats {
   /// Net revenue for the period: sale totals minus tax (i.e. net of discount,
   /// excluding tax — the same definition the web reports use).
   final double revenue;
-  /// Net revenue minus cost of goods sold (recorded cost per cart line, with
-  /// the product's current cost as fallback).
+  /// Net revenue minus cost of goods sold (recorded cost per cart line; a line
+  /// with no recorded cost counts as 0, as on the server).
   final double profit;
   final double taxTotal;
   final double discountTotal;
   final int count;
-  /// Net revenue of the equal-length window immediately before the period
-  /// (null for "all time" — there is no previous window).
+  /// Net revenue of the comparison window — the same elapsed slice of the
+  /// previous period (null for "all time" — there is no previous window).
   final double? previousRevenue;
   final List<SeriesPoint> series;
   final List<ProductSales> topProducts; // top 5, scoped to the period
@@ -106,6 +106,10 @@ class DashboardStats {
     double? profit,
     int? count,
     double? previousRevenue,
+    bool clearPreviousRevenue = false,
+    int? lowStockCount,
+    int? outOfStockCount,
+    double? totalInventoryValue,
     bool? storeWide,
   }) =>
       DashboardStats(
@@ -115,14 +119,16 @@ class DashboardStats {
         taxTotal: taxTotal,
         discountTotal: discountTotal,
         count: count ?? this.count,
-        previousRevenue: previousRevenue ?? this.previousRevenue,
+        previousRevenue: clearPreviousRevenue
+            ? null
+            : (previousRevenue ?? this.previousRevenue),
         series: series,
         topProducts: topProducts,
         recentSales: recentSales,
-        lowStockCount: lowStockCount,
-        outOfStockCount: outOfStockCount,
+        lowStockCount: lowStockCount ?? this.lowStockCount,
+        outOfStockCount: outOfStockCount ?? this.outOfStockCount,
         totalProducts: totalProducts,
-        totalInventoryValue: totalInventoryValue,
+        totalInventoryValue: totalInventoryValue ?? this.totalInventoryValue,
         storeWide: storeWide ?? this.storeWide,
       );
 
@@ -164,34 +170,43 @@ final localDashboardStatsProvider = StreamProvider<DashboardStats>((ref) {
   });
 });
 
-/// Revenue, profit and transaction count for the selected range, straight from
-/// the server's `/reports/dashboard` — the same endpoint the web app's figures
-/// come from.
+/// The dashboard's figures for the selected range, straight from the server's
+/// `GET /metrics` — the ONE definition every client reads (s-back
+/// services/metrics.service.ts). The period is resolved on the server too, in
+/// the shop's timezone and trading day, and the comparison window is the
+/// same elapsed slice of the previous period on web, Android and Windows.
 ///
-/// This is the fix for the two apps disagreeing. Recomputing the definition in
-/// Dart could only ever approximate it, and it would still be wrong: this
-/// device knows about its own sales, not the ones taken on the web POS, on
-/// another terminal, or through the online shop. Asking the server is the only
-/// way the desktop total can equal the web total.
+/// This device only knows its own sales, not those taken on the web till,
+/// another terminal or the online shop, so asking the server is the only way
+/// the Windows total can equal the web total. It used to take revenue from the
+/// server but the comparison from local sales, so the % change compared the
+/// whole shop against one till.
 final remoteDashboardTotalsProvider =
     FutureProvider.autoDispose<RemoteTotals?>((ref) async {
   final api = ref.watch(apiClientProvider);
   final range = ref.watch(dashboardRangeProvider);
-  final (start, end) = _rangeDates(range);
   try {
-    final res = await api.get('/reports/dashboard', query: {
-      'startDate': start,
-      'endDate': end,
+    final res = await api.get('/metrics', query: {
+      'keys': 'revenue,orders,gross_profit,low_stock,out_of_stock,stock_value',
+      ...metricsPeriodQuery(range),
     });
-    // The payload nests the totals under `sales` — the same object the web's
-    // stat cards read (components/reports/FilterableStatCard.tsx).
-    final sales = (res is Map ? res['sales'] : null);
-    if (sales is! Map) return null;
+    final metrics = (res is Map ? res['metrics'] : null);
+    if (metrics is! Map) return null;
+    double? val(String k) {
+      final m = metrics[k];
+      return m is Map ? _num(m['value']) : null;
+    }
+
+    final revenue = metrics['revenue'];
+    if (revenue is! Map) return null;
     return RemoteTotals(
-      revenue: _num(sales['totalRevenue']),
-      // The server calls gross profit "totalProfit" too; either name works.
-      profit: _num(sales['grossProfit'] ?? sales['totalProfit']),
-      transactions: _num(sales['totalTransactions']).toInt(),
+      revenue: _num(revenue['value']),
+      previousRevenue: revenue['prev'] == null ? null : _num(revenue['prev']),
+      profit: val('gross_profit') ?? 0,
+      transactions: (val('orders') ?? 0).toInt(),
+      lowStockCount: val('low_stock')?.toInt(),
+      outOfStockCount: val('out_of_stock')?.toInt(),
+      inventoryValue: val('stock_value'),
     );
   } catch (_) {
     // Offline, unauthorised, or the endpoint is unavailable — fall back to
@@ -200,15 +215,42 @@ final remoteDashboardTotalsProvider =
   }
 });
 
+/// The `/metrics` period parameters for a range. The server's preset names are
+/// the shared vocabulary; "last 30 days" has no preset, so it is sent as a
+/// custom range of 30 local days ending today.
+Map<String, String> metricsPeriodQuery(DashboardRange range) {
+  switch (range) {
+    case DashboardRange.today:
+      return {'period': 'today'};
+    case DashboardRange.week:
+      return {'period': 'week'};
+    case DashboardRange.thisMonth:
+      return {'period': 'month'};
+    case DashboardRange.all:
+      return {'period': 'all'};
+    case DashboardRange.days30:
+      final (start, end) = _rangeDates(range);
+      return {'startDate': start, 'endDate': end};
+  }
+}
+
 class RemoteTotals {
   const RemoteTotals({
     required this.revenue,
     required this.profit,
     required this.transactions,
+    this.previousRevenue,
+    this.lowStockCount,
+    this.outOfStockCount,
+    this.inventoryValue,
   });
   final double revenue;
+  final double? previousRevenue;
   final double profit;
   final int transactions;
+  final int? lowStockCount;
+  final int? outOfStockCount;
+  final double? inventoryValue;
 }
 
 /// What the dashboard renders: local figures for the inventory snapshot, chart
@@ -225,6 +267,11 @@ final dashboardStatsProvider = Provider<AsyncValue<DashboardStats>>((ref) {
       revenue: totals.revenue,
       profit: totals.profit,
       count: totals.transactions,
+      previousRevenue: totals.previousRevenue,
+      clearPreviousRevenue: totals.previousRevenue == null,
+      lowStockCount: totals.lowStockCount,
+      outOfStockCount: totals.outOfStockCount,
+      totalInventoryValue: totals.inventoryValue,
       storeWide: true,
     );
   });
@@ -267,7 +314,12 @@ DashboardStats computeDashboardStats(
   final now = nowOverride ?? DateTime.now();
   final startOfToday = DateTime(now.year, now.month, now.day);
 
-  // Period window [start, now] and the equal-length window before it.
+  // Period window [start, now] and its comparison window, by the shared rule
+  // (s-back services/metricsPeriod): the SAME ELAPSED SLICE of the previous
+  // period. "This month" on the 3rd compares days 1–3 with days 1–3 of last
+  // month; it used to compare with the 3 days immediately before, so the web
+  // and Windows arrows could point different ways. "Last 30 days" is a
+  // complete custom range on the server, compared with the 30 days before.
   DateTime? start;
   DateTime? prevStart;
   switch (range) {
@@ -282,14 +334,21 @@ DashboardStats computeDashboardStats(
       prevStart = start.subtract(const Duration(days: 30));
     case DashboardRange.thisMonth:
       start = DateTime(now.year, now.month, 1);
-      prevStart = start.subtract(now.difference(start));
+      prevStart = DateTime(now.year, now.month - 1, 1);
     case DashboardRange.all:
       start = null;
       prevStart = null;
   }
+  DateTime? prevEnd;
+  if (start != null && prevStart != null) {
+    if (range == DashboardRange.days30) {
+      prevEnd = start;
+    } else {
+      final sliceEnd = prevStart.add(now.difference(start));
+      prevEnd = sliceEnd.isAfter(start) ? start : sliceEnd;
+    }
+  }
 
-  // Product lookup for cost fallback on cart lines without a recorded cost.
-  final productById = {for (final p in products) p.id: p};
 
   double revenue = 0;
   double cogs = 0;
@@ -332,7 +391,7 @@ DashboardStats computeDashboardStats(
 
     final inPeriod = start == null || !ts.isBefore(start);
     if (!inPeriod) {
-      if (prevStart != null && !ts.isBefore(prevStart) && ts.isBefore(start)) {
+      if (prevStart != null && prevEnd != null && !ts.isBefore(prevStart) && ts.isBefore(prevEnd)) {
         prevRevenue += net;
       }
       continue;
@@ -362,9 +421,10 @@ DashboardStats computeDashboardStats(
         // current cost is only a fallback for a line that never recorded one —
         // using it whenever it differs would restate past profit every time a
         // supplier changed a price.
-        final cost = raw['costPrice'] != null
-            ? _num(raw['costPrice'])
-            : (productById[id]?.costPrice ?? 0);
+        // A line with no recorded cost counts as 0, exactly as the server
+        // does (COGS uses cost_at_sale). Filling it in from the product's
+        // CURRENT cost gave a third margin no other screen showed.
+        final cost = _num(raw['costPrice']);
         cogs += cost * qty;
 
         if (id.isEmpty) continue;

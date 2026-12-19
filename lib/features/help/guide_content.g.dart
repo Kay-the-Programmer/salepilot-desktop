@@ -81,6 +81,17 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         ],
       ),
       GuideArticle(
+        id: 'find-your-way',
+        title: 'Find your way around',
+        summary: 'A few places for everyday work, one Owner section for the rest, and more that appears as your shop grows.',
+        keywords: <String>['menu', 'launcher', 'apps', 'navigation', 'where', 'find', 'owner', 'settings', 'hidden', 'missing'],
+        blocks: <GuideBlock>[
+          GuideBlock('p', text: 'Tap **Menu** to see where you can go. The list is short on purpose: the places a shop works in every day, then an **Owner** section for everything you set up once.'),
+          GuideBlock('bullets', items: <String>['**Till** — sell and take payment. **Quotes & invoices** live here too.', '**Stock** — what you have and what is running low. **Buy stock** (suppliers and orders) lives here.', '**Today** — how the shop is doing. Record **Spent money** here. Once you are selling, a **Things to look at** card lists what needs you.', '**Customers** and **Books** — these appear when your shop needs them (see below).', '**Owner** — settings, staff, your plan, your shops, the activity log, help and feedback.']),
+          GuideBlock('p', text: '**Something missing?** A new shop starts with Till, Stock and Today. **Customers** appears once you save your first customer at the till, and **Books** after two weeks of selling. To see everything straight away, tap **Show them now** at the bottom of the menu. Searching the menu always finds every part of SalePilot.'),
+        ],
+      ),
+      GuideArticle(
         id: 'signing-in',
         title: 'Signing in',
         summary: 'Your email and password, or your Google account.',
@@ -143,7 +154,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         keywords: <String>['barcode', 'scan', 'scanner', 'camera'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'A barcode scanner is the fastest way to build a sale, and SalePilot works with the ordinary cheap kind.'),
-          GuideBlock('p', text: '**A plug-in or Bluetooth scanner.** It behaves like a keyboard: it types the code and presses Enter. You do not set anything up — just make sure your cursor is not inside a text box, point it at the barcode, and the item drops into the sale.'),
+          GuideBlock('p', text: '**A plug-in or Bluetooth scanner.** It behaves like a keyboard: it types the code and presses Enter. You do not set anything up — just make sure your cursor is not inside a text box, point it at the barcode, and the item drops into the sale. To test it or change how it behaves, open the till menu and choose **Barcode Scanner**.'),
           GuideBlock('p', text: 'If a code matches nothing, SalePilot tells you instead of quietly doing nothing, and offers to add that product there and then — the barcode is carried over, so you do not type it twice.'),
           GuideBlock('tip', text: 'A barcode belongs to the product, not the sale. Put it on the product once in **Inventory** and every till in the shop knows it.'),
         ],

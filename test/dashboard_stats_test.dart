@@ -66,8 +66,8 @@ void main() {
         tax: 15,
         cart: [_line('a', price: 50, qty: 2, cost: 20)],
       ),
-      // Today: no tax, 50 net, no recorded line cost → falls back to the
-      // product's current costPrice (10 × 1 qty) → profit 40.
+      // Today: no tax, 50 net, no recorded line cost → counts as 0 cost,
+      // exactly as the server's COGS does (no fallback to today's cost).
       _sale(
         id: 't2',
         ts: _now.subtract(const Duration(hours: 1)),
@@ -76,8 +76,11 @@ void main() {
           {'productId': 'b', 'name': 'B', 'price': 50, 'quantity': 1},
         ],
       ),
-      // Yesterday: previous-period revenue only.
-      _sale(id: 'y1', ts: _now.subtract(const Duration(days: 1)), total: 80),
+      // Yesterday, earlier in the day than now: inside the comparison slice.
+      _sale(id: 'y1', ts: _now.subtract(const Duration(days: 1, hours: 1)), total: 80),
+      // Yesterday, LATER in the day than now: outside the slice — today is
+      // compared with the same part of yesterday, not all of it.
+      _sale(id: 'y2', ts: _now.subtract(const Duration(hours: 23)), total: 999),
     ];
     final products = [_product('a', costPrice: 20), _product('b', costPrice: 10)];
 
@@ -87,13 +90,27 @@ void main() {
     expect(stats.revenue, 150); // 100 + 50, excl. tax
     expect(stats.taxTotal, 15);
     expect(stats.count, 2);
-    expect(stats.profit, 100); // 150 − (20×2 + 10×1)
+    expect(stats.profit, 110); // 150 − (20×2 + 0)
     expect(stats.averageSale, 75);
     expect(stats.previousRevenue, 80);
     expect(stats.changePct, closeTo(87.5, 0.01)); // (150−80)/80
     // Hourly series: midnight..now.hour inclusive.
     expect(stats.series.length, _now.hour + 1);
     expect(stats.series[_now.hour - 2].revenue, 100);
+  });
+
+  test('this month compares with the same days of last month, as the web does', () {
+    // _now is 19 July 14:00. The comparison is 1 June 00:00 → 19 June 14:00.
+    final sales = [
+      _sale(id: 'jul', ts: DateTime(2026, 7, 2, 9), total: 100),
+      _sale(id: 'jun-in', ts: DateTime(2026, 6, 10, 9), total: 40),
+      // Late June is NOT part of "days 1–19 of last month".
+      _sale(id: 'jun-out', ts: DateTime(2026, 6, 25, 9), total: 500),
+    ];
+    final stats = computeDashboardStats(
+        sales, const [], DashboardRange.thisMonth, nowOverride: _now);
+    expect(stats.revenue, 100);
+    expect(stats.previousRevenue, 40);
   });
 
   test('week window includes 7 days and compares with the prior 7', () {
