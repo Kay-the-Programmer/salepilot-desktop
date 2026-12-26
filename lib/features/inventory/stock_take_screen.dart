@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../app_providers.dart';
-import '../../core/branding.dart';
 import '../../core/theme.dart';
 import '../../data/db/app_database.dart';
 import '../../data/repositories/stock_take_repository.dart';
 import '../../shared/tap_guard.dart';
+import '../../shared/app_ui.dart';
 
 /// Stock take (cycle count) screen.
 ///
@@ -44,25 +45,19 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
       backgroundColor: scheme.surface,
       appBar: AppBar(
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
+          icon: const Icon(Symbols.arrow_back_rounded),
           onPressed: () => Navigator.of(context).pop(),
           tooltip: 'Back',
         ),
         titleSpacing: 0,
-        title: Row(
-          children: const [
-            SalePilotLogo.icon(size: 26),
-            SizedBox(width: AppTokens.s3),
-            Text('Stock take'),
-          ],
-        ),
+        title: const Text('Stock take'),
         actions: [
           // "Discard session" — only useful when one is in progress.
           itemsAsync.when(
             data: (list) => list.isEmpty
                 ? const SizedBox.shrink()
                 : TextButton.icon(
-                    icon: const Icon(Icons.close_rounded, size: 16),
+                    icon: const Icon(Symbols.close_rounded, size: 16),
                     label: const Text('Discard'),
                     onPressed: _busy ? null : _confirmDiscard,
                   ),
@@ -75,7 +70,7 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
       body: itemsAsync.when(
         data: (list) => list.isEmpty ? _startState(scheme) : _activeSession(scheme, list),
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Error: $e')),
+        error: (e, _) => EmptyState(icon: Symbols.error_rounded, title: 'Could not open the stock take', message: '$e'),
       ),
     );
   }
@@ -83,88 +78,17 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
   // ──────────────────────────────────────────────────────────────────────
   // Empty / start state
   // ──────────────────────────────────────────────────────────────────────
-  Widget _startState(ColorScheme scheme) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
-        child: Padding(
-          padding: const EdgeInsets.all(AppTokens.s8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 80,
-                height: 80,
-                decoration: BoxDecoration(
-                  color: scheme.primary.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.checklist_rounded,
-                  size: 36,
-                  color: scheme.primary,
-                ),
-              ),
-              const SizedBox(height: AppTokens.s4),
-              Text(
-                'Start a stock take',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: AppTokens.s2),
-              Text(
-                'Count your physical inventory and reconcile against the system. '
-                'You can pause and resume — your progress is saved locally.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: scheme.onSurfaceVariant,
-                  fontSize: 13.5,
-                  height: 1.6,
-                ),
-              ),
-              const SizedBox(height: AppTokens.s6),
-              FilledButton.icon(
-                icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                label: const Text('Begin counting'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 48),
-                  padding: const EdgeInsets.symmetric(horizontal: 28),
-                ),
-                onPressed: _busy ? null : _start,
-              ),
-              const SizedBox(height: AppTokens.s4),
-              Container(
-                padding: const EdgeInsets.all(AppTokens.s3),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-                  border: Border.all(color: scheme.outlineVariant),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.info_outline_rounded,
-                        size: 14, color: scheme.onSurfaceVariant),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Counting takes a snapshot of current stock at the moment '
-                        'you start. New products added during the session won\'t '
-                        'appear until you start a fresh session.',
-                        style: TextStyle(
-                          color: scheme.onSurfaceVariant,
-                          fontSize: 11.5,
-                          height: 1.5,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+  Widget _startState(ColorScheme scheme) => EmptyState(
+        icon: Symbols.checklist_rounded,
+        title: 'Count your stock',
+        message: 'Count what is on the shelf, and SalePilot corrects what is different. '
+            'You can stop and carry on later. Products added after you start '
+            'wait for the next count.',
+        action: FilledButton(
+          onPressed: _busy ? null : _start,
+          child: const Text('Start counting'),
         ),
-      ),
-    );
-  }
+      );
 
   Future<void> _start() async {
     // Two clicks used to open two stock takes.
@@ -207,11 +131,15 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
           ),
           child: Row(
             children: [
-              Expanded(child: _searchField(scheme)),
+              Expanded(child: AppSearchField(
+                  controller: _searchCtrl,
+                  hint: 'Search by name or SKU',
+                  onChanged: (v) => setState(() => _query = v),
+                )),
               const SizedBox(width: AppTokens.s3),
               FilterChip(
                 selected: _onlyUncounted,
-                label: const Text('Uncounted only'),
+                label: const Text('Not counted yet'),
                 onSelected: (v) => setState(() => _onlyUncounted = v),
               ),
             ],
@@ -225,8 +153,11 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
                     AppTokens.s5, 0, AppTokens.s5, AppTokens.s5,
                   ),
                   itemCount: filtered.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 6),
+                  separatorBuilder: (_, _) => const SizedBox.shrink(),
                   itemBuilder: (_, i) => _ItemRow(
+                    // Without this a half-typed count stays with the POSITION
+                    // when the list is searched, and lands on another product.
+                    key: ValueKey(filtered[i].productId),
                     item: filtered[i],
                     onChanged: (counted) => ref
                         .read(stockTakeRepositoryProvider)
@@ -248,88 +179,36 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
     required int total,
     required int variance,
   }) {
-    final pct = total == 0 ? 0.0 : counted / total;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppTokens.s5, AppTokens.s5, AppTokens.s5, AppTokens.s3,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _StatCard(
-              label: 'COUNTED',
-              value: '$counted / $total',
-              icon: Icons.fact_check_outlined,
-              color: scheme.primary,
-              progress: pct,
-            ),
-          ),
-          const SizedBox(width: AppTokens.s3),
-          Expanded(
-            child: _StatCard(
-              label: 'WITH VARIANCE',
-              value: '$variance',
-              icon: Icons.balance_outlined,
-              color: variance > 0
-                  ? AppTokens.brandWarning
-                  : AppTokens.brandSuccess,
-            ),
-          ),
-          const SizedBox(width: AppTokens.s3),
-          Expanded(
-            child: _StatCard(
-              label: 'REMAINING',
-              value: '${total - counted}',
-              icon: Icons.pending_outlined,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _searchField(ColorScheme scheme) {
-    return SizedBox(
-      height: 44,
-      child: TextField(
-        controller: _searchCtrl,
-        textAlignVertical: TextAlignVertical.center,
-        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-        decoration: InputDecoration(
-          hintText: 'Search by name or SKU…',
-          prefixIcon: Icon(Icons.search_rounded,
-              size: 18, color: scheme.onSurfaceVariant),
-          prefixIconConstraints:
-              const BoxConstraints(minWidth: 40, minHeight: 40),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
-        ),
-        onChanged: (v) => setState(() => _query = v),
-      ),
-    );
-  }
-
-  Widget _filteredEmpty(ColorScheme scheme) {
-    return Center(
+      padding: const EdgeInsets.fromLTRB(AppTokens.s5, AppTokens.s3, AppTokens.s5, AppTokens.s4),
       child: Column(
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(Icons.search_off_rounded, size: 32, color: scheme.outline),
-          const SizedBox(height: 12),
-          Text(
-            _onlyUncounted
-                ? 'Nothing left to count'
-                : 'No products match your search',
-            style: TextStyle(
-              color: scheme.onSurfaceVariant,
-              fontSize: 13,
+          Text.rich(
+            TextSpan(
+              text: '$counted of $total counted',
+              style: Theme.of(context).textTheme.titleMedium,
+              children: [
+                if (variance > 0)
+                  TextSpan(
+                    text: '  ·  $variance different',
+                    style: TextStyle(color: StatusChip.readable(AppTokens.brandWarning, scheme.brightness)),
+                  ),
+              ],
             ),
           ),
+          const SizedBox(height: AppTokens.s3),
+          LinearProgressIndicator(value: total == 0 ? 0 : counted / total),
         ],
       ),
     );
   }
+
+
+
+  Widget _filteredEmpty(ColorScheme scheme) => _onlyUncounted && _query.trim().isEmpty
+      ? const EmptyState(icon: Symbols.check_circle_rounded, title: 'Everything is counted')
+      : const EmptyState(icon: Symbols.search_off_rounded, title: 'No products match');
 
   Widget _finalizeBar(
     ColorScheme scheme, {
@@ -349,47 +228,17 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
       child: Row(
         children: [
           Expanded(
-            child: Row(
-              children: [
-                Icon(
-                  Icons.cloud_sync_outlined,
-                  size: 14,
-                  color: scheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    variance == 0
-                        ? 'No variances yet — count items above to see changes.'
-                        : 'Finalizing will queue $variance stock adjustment${variance == 1 ? '' : 's'}, '
-                            'one per varied item.',
-                    style: TextStyle(
-                      color: scheme.onSurfaceVariant,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
+            child: Text(
+              variance == 0
+                  ? 'Nothing is different so far.'
+                  : 'Finishing corrects $variance product${variance == 1 ? '' : 's'}.',
+              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 14),
             ),
           ),
-          FilledButton.icon(
-            icon: _busy
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Icons.check_rounded, size: 16),
-            label: const Text('Finalize stock take'),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(0, 44),
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-            ),
+          const SizedBox(width: AppTokens.s3),
+          FilledButton(
             onPressed: canFinalize ? _confirmFinalize : null,
+            child: _busy ? const BusyDot() : const Text('Finish stock take'),
           ),
         ],
       ),
@@ -444,26 +293,19 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(varied.isEmpty
-            ? 'Finalize with no changes?'
-            : 'Apply ${varied.length} adjustment${varied.length == 1 ? '' : 's'}?'),
+            ? 'Finish with no changes?'
+            : 'Correct ${varied.length} product${varied.length == 1 ? '' : 's'}?'),
         content: SizedBox(
           width: 420,
           child: varied.isEmpty
               ? const Text(
-                  'No variances were recorded. Finalizing will end the session '
-                  'without applying any changes.',
+                  'Everything you counted matches, so nothing will change.',
                 )
               : SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'These products will be adjusted via the regular '
-                        'offline-first sync pipeline (one entry per item).',
-                        style: TextStyle(fontSize: 13),
-                      ),
-                      const SizedBox(height: AppTokens.s3),
                       ...varied.take(8).map(_varianceLine),
                       if (varied.length > 8) ...[
                         const SizedBox(height: 6),
@@ -486,7 +328,7 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
           ),
           FilledButton(
             onPressed: () => popOnce(ctx, true),
-            child: Text(varied.isEmpty ? 'End session' : 'Apply'),
+            child: Text(varied.isEmpty ? 'Finish' : 'Correct stock'),
           ),
         ],
       ),
@@ -509,7 +351,7 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to finalize: $e')),
+          SnackBar(content: Text('Could not finish the stock take: $e')),
         );
       }
     } finally {
@@ -519,9 +361,9 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
 
   String _summaryText(StockTakeSummary s) {
     if (s.applied == 0) {
-      return 'Session ended — no adjustments needed.';
+      return 'Stock take finished. Nothing needed correcting.';
     }
-    final parts = <String>['${s.applied} adjustment${s.applied == 1 ? '' : 's'} queued'];
+    final parts = <String>['${s.applied} product${s.applied == 1 ? '' : 's'} corrected'];
     if (s.totalDeltaUp > 0) parts.add('+${_fmt(s.totalDeltaUp)} added');
     if (s.totalDeltaDown > 0) parts.add('-${_fmt(s.totalDeltaDown)} missing');
     return parts.join(' · ');
@@ -536,7 +378,7 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
       child: Row(
         children: [
           Icon(
-            positive ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+            positive ? Symbols.arrow_upward_rounded : Symbols.arrow_downward_rounded,
             size: 14,
             color: color,
           ),
@@ -553,7 +395,7 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
             ),
           ),
           Text(
-            '${_fmt(item.expectedQty)} → ${_fmt(item.countedQty!)}',
+            '${_fmt(item.expectedQty)} to ${_fmt(item.countedQty!)}',
             style: const TextStyle(
               fontSize: 12,
               fontFeatures: [FontFeature.tabularFigures()],
@@ -564,7 +406,7 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
             '${positive ? '+' : ''}${_fmt(delta)}',
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               color: color,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
@@ -585,6 +427,7 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
 // ─────────────────────────────────────────────────────────────────────────
 class _ItemRow extends StatefulWidget {
   const _ItemRow({
+    super.key,
     required this.item,
     required this.onChanged,
     required this.onClear,
@@ -676,261 +519,45 @@ class _ItemRowState extends State<_ItemRow> {
     final delta = isCounted ? item.countedQty! - item.expectedQty : 0.0;
     final hasVariance = isCounted && delta != 0;
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-        border: Border.all(
-          color: hasVariance
-              ? (delta > 0
-                  ? AppTokens.brandSuccess.withValues(alpha: 0.3)
-                  : AppTokens.brandWarning.withValues(alpha: 0.3))
-              : (isCounted
-                  ? scheme.primary.withValues(alpha: 0.25)
-                  : scheme.outlineVariant),
-        ),
+    return AppRow(
+      leading: Icon(
+        isCounted ? Symbols.check_circle_rounded : Symbols.radio_button_unchecked_rounded,
+        fill: isCounted ? 1 : 0,
+        color: isCounted ? scheme.primary : scheme.onSurfaceVariant,
       ),
-      child: Row(
+      title: item.productName,
+      subtitle: Text('${item.productSku} · ${_fmt(item.expectedQty)} expected'),
+      onTap: _focus.requestFocus,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          // Counted checkmark indicator
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: isCounted
-                  ? scheme.primary.withValues(alpha: 0.12)
-                  : scheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(AppTokens.radiusSm),
+          if (hasVariance) ...[
+            StatusChip(
+              '${delta > 0 ? '+' : ''}${_fmt(delta)}',
+              color: delta > 0 ? AppTokens.brandSuccess : AppTokens.brandWarning,
             ),
-            child: Icon(
-              isCounted
-                  ? Icons.check_rounded
-                  : Icons.radio_button_unchecked_rounded,
-              size: 16,
-              color: isCounted ? scheme.primary : scheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(width: AppTokens.s3),
-          // Name + SKU
-          Expanded(
-            flex: 5,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  item.productName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13.5,
-                    letterSpacing: -0.1,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  item.productSku,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: scheme.onSurfaceVariant,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    fontFamily: 'Consolas',
-                    fontFamilyFallback: const ['monospace'],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // Expected
-          Expanded(
-            flex: 2,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'EXPECTED',
-                  style: TextStyle(
-                    color: scheme.onSurfaceVariant,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  _fmt(item.expectedQty),
-                  style: TextStyle(
-                    color: scheme.onSurface,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppTokens.s3),
-          // Counted input
+            const SizedBox(width: AppTokens.s3),
+          ],
           SizedBox(
-            width: 88,
+            width: 104,
             child: TextField(
               controller: _ctrl,
               focusNode: _focus,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-              ],
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+              // Enter goes to the next product, so a shelf can be counted
+              // without reaching for the mouse.
+              textInputAction: TextInputAction.next,
               textAlign: TextAlign.center,
               style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
-              decoration: InputDecoration(
-                hintText: 'count',
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 10,
-                ),
-                hintStyle: TextStyle(
-                  color: scheme.onSurfaceVariant.withValues(alpha: 0.5),
-                  fontSize: 12,
-                ),
-              ),
+              decoration: const InputDecoration(hintText: 'Count', isDense: true),
               onSubmitted: (_) => _commit(),
             ),
           ),
-          const SizedBox(width: AppTokens.s2),
-          // Variance display
-          SizedBox(
-            width: 48,
-            child: hasVariance
-                ? _varianceBadge(delta)
-                : (isCounted
-                    ? Text(
-                        '✓',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: AppTokens.brandSuccess,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14,
-                        ),
-                      )
-                    : const SizedBox.shrink()),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _varianceBadge(double delta) {
-    final positive = delta > 0;
-    final color = positive ? AppTokens.brandSuccess : AppTokens.brandWarning;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-      ),
-      child: Text(
-        '${positive ? '+' : ''}${_fmt(delta)}',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          color: color,
-          fontSize: 11,
-          fontWeight: FontWeight.w800,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// Stat card (mini)
-// ─────────────────────────────────────────────────────────────────────────
-class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.color,
-    this.progress,
-  });
-
-  final String label;
-  final String value;
-  final IconData icon;
-  final Color color;
-  final double? progress;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(AppTokens.s3),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-        border: Border.all(color: scheme.outlineVariant),
-        boxShadow: AppTokens.shadowSm(),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-                ),
-                child: Icon(icon, size: 14, color: color),
-              ),
-              const Spacer(),
-            ],
-          ),
-          const SizedBox(height: AppTokens.s2),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.3,
-              color: scheme.onSurface,
-            ),
-          ),
-          if (progress != null) ...[
-            const SizedBox(height: AppTokens.s2),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(2),
-              child: LinearProgressIndicator(
-                value: progress!.clamp(0, 1),
-                minHeight: 4,
-                color: color,
-                backgroundColor: scheme.surfaceContainer,
-              ),
-            ),
-          ],
         ],
       ),
     );

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:salepilot_desktop/data/models/customer.dart';
@@ -29,6 +31,43 @@ void main() {
 
     c.remove('p1');
     expect(c.state.items, isEmpty);
+  });
+
+  test('a held sale comes back with its customer and discount', () {
+    final c = CartController();
+    c.addProduct(p());
+    c.setCustomer(Customer(id: 'c1', name: 'Mary Banda', phone: '0966000111'));
+    c.setDiscount(10, DiscountType.percentage);
+    final held = HeldCart.decode(HeldCart.encode(c.state));
+
+    final next = CartController()..setTaxConfig(ratePct: 16, pricesIncludeTax: true);
+    next.resumeHeld(held);
+    expect(next.state.items.single.productId, 'p1');
+    expect(next.state.customer?.name, 'Mary Banda');
+    expect(next.state.discount, 10);
+    expect(next.state.discountType, DiscountType.percentage);
+    expect(next.state.taxRate, 16);
+  });
+
+  test('a held exchange keeps the credit for the goods brought back', () {
+    final c = CartController()..addProduct(p());
+    final held = HeldCart.decode(HeldCart.encode(c.state.copyWith(
+      exchangeCredit: 30,
+      exchangeSaleId: 'S-1',
+      exchangeReturnId: 'R-1',
+    )));
+    expect(held.cart.exchangeCredit, 30);
+    expect(held.cart.exchangeSaleId, 'S-1');
+    expect(held.cart.exchangeReturnId, 'R-1');
+  });
+
+  test('a sale held before the update still opens', () {
+    final c = CartController()..addProduct(p());
+    final old = jsonEncode(c.state.items.map((e) => e.toJson()).toList());
+    final held = HeldCart.decode(old);
+    expect(held.cart.items.single.name, 'Test Product');
+    expect(held.cart.customer, isNull);
+    expect(held.cart.discount, 0);
   });
 
   test('out-of-stock blocks adding past stock', () {

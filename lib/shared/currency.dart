@@ -3,6 +3,12 @@ import 'package:intl/intl.dart';
 import '../data/models/store_settings.dart';
 
 String formatCurrency(double amount, StoreSettings settings) {
+  // A shop that writes its currency after the figure: "20.00K", with the minus
+  // in front of the whole thing, as the web's formatCurrency does.
+  if (settings.currencyPosition == 'after') {
+    final figure = NumberFormat('#,##0.00', 'en_US').format(amount.abs());
+    return '${amount < 0 ? '-' : ''}$figure${settings.currencySymbol}';
+  }
   try {
     final fmt = NumberFormat.currency(
       symbol: settings.currencySymbol,

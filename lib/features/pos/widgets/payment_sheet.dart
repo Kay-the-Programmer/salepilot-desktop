@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../core/theme.dart';
 import '../../../data/models/store_settings.dart';
@@ -139,7 +140,7 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
               color: scheme.primary.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(AppTokens.radiusSm),
             ),
-            child: Icon(Icons.payments_rounded, size: 20, color: scheme.primary),
+            child: Icon(Symbols.payments_rounded, size: 20, color: scheme.primary),
           ),
           const SizedBox(width: AppTokens.s3),
           Expanded(
@@ -151,8 +152,8 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
                   'TAKE PAYMENT',
                   style: TextStyle(
                     color: scheme.onSurfaceVariant,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
                     letterSpacing: 0.8,
                   ),
                 ),
@@ -161,7 +162,7 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
                   formatCurrency(total, widget.settings),
                   style: const TextStyle(
                     fontSize: 22,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: -0.5,
                   ),
                 ),
@@ -169,7 +170,7 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.close_rounded, size: 20),
+            icon: const Icon(Symbols.close_rounded, size: 20),
             onPressed: () => Navigator.of(context).pop(),
             tooltip: 'Cancel',
           ),
@@ -182,8 +183,8 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
     return Text(
       text,
       style: TextStyle(
-        fontSize: 10,
-        fontWeight: FontWeight.w700,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
         letterSpacing: 0.8,
         color: scheme.onSurfaceVariant,
       ),
@@ -211,7 +212,6 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
                 color: isSelected ? scheme.primary : scheme.outlineVariant,
                 width: isSelected ? 1.5 : 1,
               ),
-              boxShadow: isSelected ? AppTokens.shadowSm() : null,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -241,18 +241,18 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
 
   IconData _iconForMethod(String name) {
     final n = name.toLowerCase();
-    if (n.contains('cash')) return Icons.payments_outlined;
-    if (n.contains('card')) return Icons.credit_card_outlined;
+    if (n.contains('cash')) return Symbols.payments_rounded;
+    if (n.contains('card')) return Symbols.credit_card_rounded;
     if (n.contains('mobile') ||
         n.contains('mtn') ||
         n.contains('airtel') ||
         n.contains('lenco')) {
-      return Icons.phone_iphone_outlined;
+      return Symbols.smartphone_rounded;
     }
     if (n.contains('bank') || n.contains('transfer')) {
-      return Icons.account_balance_outlined;
+      return Symbols.account_balance_rounded;
     }
-    return Icons.payment_outlined;
+    return Symbols.credit_card_rounded;
   }
 
   Widget _cashInput(ColorScheme scheme, double total, double changeDue, bool short) {
@@ -277,7 +277,7 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
             autofocus: true,
             style: TextStyle(
               fontSize: 24,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               letterSpacing: -0.5,
               fontFeatures: const [FontFeature.tabularFigures()],
               color: scheme.onSurface,
@@ -292,13 +292,13 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
               hintStyle: TextStyle(
                 color: scheme.onSurfaceVariant.withValues(alpha: 0.4),
                 fontSize: 24,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
               ),
               prefixText: widget.settings.currencySymbol,
               prefixStyle: TextStyle(
                 color: scheme.onSurfaceVariant,
                 fontSize: 22,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
               ),
               contentPadding: EdgeInsets.zero,
             ),
@@ -314,8 +314,8 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
                 short ? 'Still short' : 'Change due',
                 style: TextStyle(
                   color: short ? scheme.error : scheme.onSurfaceVariant,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                   letterSpacing: 0.5,
                 ),
               ),
@@ -326,7 +326,7 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
                 style: TextStyle(
                   color: short ? scheme.error : AppTokens.brandSuccess,
                   fontSize: 16,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
@@ -377,7 +377,7 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
           style: TextStyle(
             color: scheme.onSurface,
             fontSize: 13,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w600,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
@@ -412,14 +412,14 @@ class _PaymentSheetState extends ConsumerState<PaymentSheet> {
             child: SizedBox(
               height: 52,
               child: FilledButton.icon(
-                icon: const Icon(Icons.check_rounded, size: 18),
+                icon: const Icon(Symbols.check_rounded, size: 18),
                 label: Text(
                   canCharge
                       ? 'Complete sale · ${formatCurrency(total, widget.settings)}'
                       : (blocker ?? 'Choose a payment method'),
                   style: const TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),

@@ -92,6 +92,11 @@ void main() {
       expect(s.storeHardBlocked, isTrue);
     });
 
+    test('a past_due row with no end date is locked, as on the server', () {
+      final s = SubscriptionInfo(status: 'past_due'); // server: 402
+      expect(s.storeHardBlocked, isTrue);
+    });
+
     test('a past_due row still inside grace trades', () {
       final s = at(status: 'past_due', endsInDays: -1); // server: 200
       expect(s.storeHardBlocked, isFalse);

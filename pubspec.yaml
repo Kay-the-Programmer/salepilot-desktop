@@ -11,6 +11,9 @@ dependencies:
     sdk: flutter
   cupertino_icons: ^1.0.8
 
+  # The icon set the web app draws with (Material Symbols, Rounded).
+  material_symbols_icons: ^4.2928.1
+
   # State management
   flutter_riverpod: ^2.6.1
 
@@ -93,10 +96,12 @@ flutter:
     - assets/google_g_logo.png
 
   fonts:
-    - family: Hanken Grotesk
+    # The face the web app is set in, converted from the very file it serves
+    # (salepilot/styles/fonts/plus-jakarta-sans-latin-normal.woff2). Variable:
+    # Flutter drives the `wght` axis from TextStyle.fontWeight.
+    - family: Plus Jakarta Sans
       fonts:
-        # Variable font — Flutter drives the `wght` axis from TextStyle.fontWeight.
-        - asset: assets/fonts/HankenGrotesk-Variable.ttf
+        - asset: assets/fonts/PlusJakartaSans-Variable.ttf
 
 # Windows installer config — see https://pub.dev/packages/msix
 # Build with: dart run msix:create

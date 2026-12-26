@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../app_providers.dart';
 import '../../../data/models/return_record.dart';
@@ -10,6 +11,8 @@ import '../../../core/tax/refund.dart';
 import '../refund_quote.dart';
 import '../../../data/repositories/overrides_repository.dart';
 import 'manager_override_dialog.dart';
+import '../../../shared/app_ui.dart';
+import '../../../core/receipt_escpos.dart';
 
 /// What an exchange leaves the till holding: money to spend on replacements,
 /// and the return it came from so the split can be reported back.
@@ -169,32 +172,41 @@ class _ExchangeDialogState extends ConsumerState<ExchangeDialog> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final receipt = widget.sale.transactionId.length > 8
-        ? widget.sale.transactionId.substring(0, 8).toUpperCase()
-        : widget.sale.transactionId;
+    final receipt = receiptCode(widget.sale.transactionId);
 
     return AlertDialog(
-      title: Text('Exchange — Receipt #$receipt'),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Exchange'),
+          Text(
+            'Receipt $receipt',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+        ],
+      ),
       content: SizedBox(
         width: 620,
-        height: 520,
+        height: 420,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
               'Choose what the customer is bringing back. You will then ring up '
               'the replacement items, and this value pays for them.',
-              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13, height: 1.4),
+              style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
             ),
             const SizedBox(height: 12),
-            const Divider(height: 1),
             Expanded(
               child: ListView.separated(
                 itemCount: widget.sale.cart.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
+                separatorBuilder: (_, _) => const SizedBox.shrink(),
                 itemBuilder: (context, i) {
                   final item = widget.sale.cart[i];
                   final q = _qty[item.productId] ?? 0;
+                  // What is left to bring back, not what was sold: goods
+                  // already returned cannot be swapped as well.
+                  final most = item.returnableQuantity;
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     child: Row(
@@ -203,11 +215,11 @@ class _ExchangeDialogState extends ConsumerState<ExchangeDialog> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(item.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                              Text(item.name, style: const TextStyle(fontWeight: FontWeight.w600)),
                               Text(
                                 '${formatCurrency(item.price, widget.settings)} each · '
-                                '${item.quantity.toStringAsFixed(item.quantity % 1 == 0 ? 0 : 2)} sold',
-                                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+                                '${most <= 0 ? 'already returned' : '${most.toStringAsFixed(most % 1 == 0 ? 0 : 2)} sold'}',
+                                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
                               ),
                               if (q > 0)
                                 Row(
@@ -219,8 +231,8 @@ class _ExchangeDialogState extends ConsumerState<ExchangeDialog> {
                                           setState(() => _resellable[item.productId] = v ?? true),
                                     ),
                                     Text(
-                                      'Back on the shelf',
-                                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                                      'Put back in stock',
+                                      style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
                                     ),
                                   ],
                                 ),
@@ -228,24 +240,26 @@ class _ExchangeDialogState extends ConsumerState<ExchangeDialog> {
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.remove_circle_outline),
+                          tooltip: 'One less',
+                          icon: const Icon(Symbols.remove_rounded),
                           onPressed: q <= 0
                               ? null
-                              : () => setState(() => _qty[item.productId] = q - 1),
+                              : () => setState(() => _qty[item.productId] = (q - 1).clamp(0, most).toDouble()),
                         ),
                         SizedBox(
-                          width: 34,
+                          width: 44,
                           child: Text(
                             q.toStringAsFixed(q % 1 == 0 ? 0 : 2),
                             textAlign: TextAlign.center,
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.add_circle_outline),
-                          onPressed: q >= item.quantity
+                          tooltip: 'One more',
+                          icon: const Icon(Symbols.add_rounded),
+                          onPressed: q >= most
                               ? null
-                              : () => setState(() => _qty[item.productId] = q + 1),
+                              : () => setState(() => _qty[item.productId] = (q + 1).clamp(0, most).toDouble()),
                         ),
                       ],
                     ),
@@ -258,13 +272,13 @@ class _ExchangeDialogState extends ConsumerState<ExchangeDialog> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Exchange credit', style: TextStyle(fontWeight: FontWeight.w700)),
+                const Text('Towards the new items', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
                 Text(
                   formatCurrency(_credit, widget.settings),
                   style: TextStyle(
                     fontSize: 20,
-                    fontWeight: FontWeight.w900,
-                    color: scheme.primary,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
@@ -283,7 +297,7 @@ class _ExchangeDialogState extends ConsumerState<ExchangeDialog> {
         ),
         FilledButton(
           onPressed: (!_anySelected || _saving) ? null : _submit,
-          child: Text(_saving ? 'Recording…' : 'Take these back'),
+          child: _saving ? const BusyDot() : const Text('Take these back'),
         ),
       ],
     );

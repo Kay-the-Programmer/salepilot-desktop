@@ -35,11 +35,23 @@ final Provider<AppDatabase> appDatabaseProvider = Provider<AppDatabase>((ref) {
   return db;
 });
 
+/// Who is signed in, for filing a saved list's version under. Asked at the time
+/// of each pull: a second person can sign in to the same shop, or have their
+/// role changed, without the database or the repositories being rebuilt.
+final Provider<String? Function()> viewerProvider =
+    Provider<String? Function()>((ref) {
+      return () {
+        final user = ref.read(authStateProvider).session?.user;
+        return user == null || user.id.isEmpty ? null : '${user.id}|${user.role}';
+      };
+    });
+
 final Provider<ProductsRepository> productsRepositoryProvider =
     Provider<ProductsRepository>((ref) {
       return ProductsRepository(
         api: ref.watch(apiClientProvider),
         db: ref.watch(appDatabaseProvider),
+        viewer: ref.watch(viewerProvider),
       );
     });
 
@@ -56,6 +68,7 @@ final Provider<CustomersRepository> customersRepositoryProvider =
       return CustomersRepository(
         api: ref.watch(apiClientProvider),
         db: ref.watch(appDatabaseProvider),
+        viewer: ref.watch(viewerProvider),
       );
     });
 
@@ -64,6 +77,7 @@ final Provider<CategoriesRepository> categoriesRepositoryProvider =
       return CategoriesRepository(
         api: ref.watch(apiClientProvider),
         db: ref.watch(appDatabaseProvider),
+        viewer: ref.watch(viewerProvider),
       );
     });
 
@@ -107,6 +121,7 @@ final Provider<SettingsRepository> settingsRepositoryProvider =
       return SettingsRepository(
         api: ref.watch(apiClientProvider),
         db: ref.watch(appDatabaseProvider),
+        viewer: ref.watch(viewerProvider),
       );
     });
 

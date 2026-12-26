@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import 'app_providers.dart';
 import 'core/config.dart';
@@ -7,10 +10,10 @@ import 'core/theme.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/store_setup_screen.dart';
-import 'features/inventory/inventory_screen.dart';
-import 'features/pos/pos_screen.dart';
+import 'features/shell/app_shell.dart';
 import 'features/subscription/subscription.dart';
 import 'features/subscription/subscription_gate.dart';
+import 'shared/app_ui.dart';
 
 class SalePilotApp extends ConsumerStatefulWidget {
   const SalePilotApp({super.key});
@@ -21,12 +24,28 @@ class SalePilotApp extends ConsumerStatefulWidget {
 
 class _SalePilotAppState extends ConsumerState<SalePilotApp> {
   late final Future<void> _restored;
+  Timer? _sessionTimer;
+  AppLifecycleListener? _lifecycle;
 
   @override
   void initState() {
     super.initState();
     _restored = ref.read(authStateProvider.notifier).restore();
+    // The plan, its end date and a suspension are all set elsewhere, by the
+    // operator or by a payment, and a till is left open for days, so it asks
+    // every minute and whenever somebody comes back to the window.
+    _sessionTimer = Timer.periodic(const Duration(seconds: 60), (_) => _refreshSession());
+    _lifecycle = AppLifecycleListener(onResume: _refreshSession);
   }
+
+  @override
+  void dispose() {
+    _sessionTimer?.cancel();
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+
+  void _refreshSession() => unawaited(ref.read(authStateProvider.notifier).refreshSubscription());
 
   @override
   Widget build(BuildContext context) {
@@ -68,9 +87,9 @@ class _SalePilotAppState extends ConsumerState<SalePilotApp> {
             // permission the queue routes carry — an inventory-only account
             // would poll and be refused every thirty seconds.
             ref.watch(zraBridgeProvider);
-            home = const PosScreen();
+            home = const AppShell();
           } else if (user != null && user.canViewInventory) {
-            home = const InventoryScreen(isHome: true);
+            home = const AppShell();
           } else {
             home = const _NoDesktopAccess();
           }
@@ -98,40 +117,17 @@ class _NoDesktopAccess extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
     final user = ref.watch(authStateProvider).session?.user;
     return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Padding(
-            padding: const EdgeInsets.all(AppTokens.s6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.desktop_access_disabled_outlined, size: 56, color: scheme.onSurfaceVariant),
-                const SizedBox(height: AppTokens.s4),
-                Text(
-                  'Nothing to do here yet',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: AppTokens.s2),
-                Text(
-                  'This app runs the till and the stockroom. Your account '
-                  '(${user?.role ?? 'unknown role'}) works in the SalePilot web app instead.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: scheme.onSurfaceVariant, height: 1.5),
-                ),
-                const SizedBox(height: AppTokens.s5),
-                OutlinedButton.icon(
-                  onPressed: () => ref.read(authStateProvider.notifier).logout(),
-                  icon: const Icon(Icons.logout),
-                  label: const Text('Sign out'),
-                ),
-              ],
-            ),
-          ),
+      body: EmptyState(
+        icon: Symbols.desktop_access_disabled_rounded,
+        title: 'Nothing to do here yet',
+        message: 'This app runs the till and the stockroom. Your account '
+            '(${user?.role ?? 'unknown role'}) works in the SalePilot web app instead.',
+        action: OutlinedButton.icon(
+          onPressed: () => ref.read(authStateProvider.notifier).logout(),
+          icon: const Icon(Symbols.logout_rounded),
+          label: const Text('Sign out'),
         ),
       ),
     );

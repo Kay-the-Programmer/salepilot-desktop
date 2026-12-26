@@ -21,7 +21,7 @@ Future<pw.Document> buildLowStockReportPdf({
   final outOfStock = <Product>[];
   final lowStock = <Product>[];
   for (final p in allProducts) {
-    if (!p.isActive) continue;
+    if (!p.isActive || !p.trackStock) continue;
     if (p.stock <= 0) {
       outOfStock.add(p);
     } else if (isLow(
@@ -70,7 +70,7 @@ Future<pw.Document> buildLowStockReportPdf({
 }
 
 // ─── Theme constants ────────────────────────────────────────────────────
-const _primary = PdfColor.fromInt(0xFF4F46E5);
+const _primary = PdfColor.fromInt(0xFF002B6B);
 const _warning = PdfColor.fromInt(0xFFF59E0B);
 const _danger = PdfColor.fromInt(0xFFEF4444);
 const _ink = PdfColor.fromInt(0xFF0F172A);

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -111,6 +112,8 @@ class AuthController extends StateNotifier<AuthState> {
     if (session == null) return;
     try {
       final user = await _repo.refreshMe();
+      // Signed out, or handed to somebody else, while the server was answering.
+      if (state.session?.token != session.token) return;
       // Only lift a prior 403 gate if the store genuinely came back to life.
       // /auth/me is store-agnostic on the server (returns 200 even when
       // suspended), so a blind clear here would let the gate flicker away on
@@ -126,6 +129,11 @@ class AuthController extends StateNotifier<AuthState> {
         storeStatus: user.storeStatus,
       );
       final stillBlocked = refreshed.storeHardBlocked;
+      // This runs every minute, so leave the screens alone when nothing changed.
+      if (jsonEncode(user.toJson()) == jsonEncode(state.session!.user.toJson()) &&
+          (stillBlocked || state.accessBlockedReason == null)) {
+        return;
+      }
       state = state.copyWith(
         session: AuthSession(user: user, token: session.token),
         clearAccessBlock: !stillBlocked,

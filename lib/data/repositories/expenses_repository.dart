@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/trading_day.dart';
 import '../api/api_client.dart';
 import '../db/app_database.dart';
 import '../models/expense.dart';
@@ -27,11 +28,10 @@ class ExpensesRepository {
   Stream<List<ExpenseRow>> watchRecent({int limit = 50}) =>
       db.watchExpenses(limit: limit);
 
-  /// Total recorded on this device since midnight.
-  Future<double> recordedToday() {
-    final now = DateTime.now();
-    final midnight = DateTime(now.year, now.month, now.day);
-    return db.expenseTotalSince(midnight.millisecondsSinceEpoch);
+  /// Total recorded on this device since the shop's day began.
+  Future<double> recordedToday({int dayStartHour = 0}) {
+    final opened = tradingDayStart(tradingDayOf(DateTime.now(), dayStartHour), dayStartHour);
+    return db.expenseTotalSince(opened.millisecondsSinceEpoch);
   }
 
   /// The accounts the form offers. Refreshed from the server when reachable,
@@ -75,6 +75,8 @@ class ExpensesRepository {
     String? reference,
     /// The store's own tender (CASH / AIRTEL / MTN …), from Settings.
     String? paymentMethod,
+    /// A manager's approval, for one over the shop's pay-out limit.
+    String? overrideId,
   }) async {
     final id = 'exp-local-${_uuid.v4()}';
     final on = date ?? DateTime.now();
@@ -92,6 +94,7 @@ class ExpensesRepository {
       if (paymentMethod != null && paymentMethod.isNotEmpty) 'paymentMethod': paymentMethod,
       if (category != null && category.isNotEmpty) 'category': category,
       if (reference != null && reference.isNotEmpty) 'reference': reference,
+      'overrideId': ?overrideId,
     };
 
     await db.transaction(() async {

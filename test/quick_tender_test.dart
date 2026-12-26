@@ -10,11 +10,10 @@ void main() {
   });
 
   test('offers the next note up at each denomination', () {
-    // 37.50 → exact, 40 (next 5), then 50 — which is simultaneously the next
-    // 10, 20 and 50, so it appears once — then 100. Capped at four.
+    // Exact, the nearest round sum, then the next notes. Capped at four.
     expect(quickTenderAmounts(37.50), [37.50, 40, 50, 100]);
     // A total that is already round at the low steps skips straight up.
-    expect(quickTenderAmounts(250), [250, 260, 300]);
+    expect(quickTenderAmounts(250), [250, 260, 500, 1000]);
   });
 
   test('amounts are unique and ascending', () {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../core/app_prefs.dart';
 import '../../../core/theme.dart';
@@ -33,23 +34,22 @@ class _ReceiptOptionsDialogState extends State<ReceiptOptionsDialog> {
     ReceiptMode.ask: (
       'Show the receipt',
       'Opens the receipt after each sale, to print or close.',
-      Icons.receipt_long_outlined,
+      Symbols.receipt_long_rounded,
     ),
     ReceiptMode.print: (
       'Print automatically',
       'Sends it straight to the printer and moves to the next sale.',
-      Icons.print_outlined,
+      Symbols.print_rounded,
     ),
     ReceiptMode.skip: (
       'Skip the receipt',
       'Confirms the sale only. The receipt stays one tap away if asked for.',
-      Icons.flash_on_outlined,
+      Symbols.bolt_rounded,
     ),
   };
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return AlertDialog(
       title: const Text('After each sale'),
       contentPadding: const EdgeInsets.fromLTRB(AppTokens.s4, AppTokens.s3, AppTokens.s4, 0),
@@ -60,58 +60,17 @@ class _ReceiptOptionsDialogState extends State<ReceiptOptionsDialog> {
           children: _options.entries.map((e) {
             final (title, subtitle, icon) = e.value;
             final selected = _mode == e.key;
+            // The whole row is the target.
             return Padding(
-              padding: const EdgeInsets.only(bottom: AppTokens.s2),
-              child: InkWell(
+              padding: const EdgeInsets.only(bottom: AppTokens.s1),
+              child: ListTile(
+                selected: selected,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTokens.radiusLg)),
+                leading: Icon(icon, fill: selected ? 1 : 0),
+                title: Text(title),
+                subtitle: Text(subtitle),
+                trailing: selected ? const Icon(Symbols.check_rounded) : null,
                 onTap: () => setState(() => _mode = e.key),
-                borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-                child: Container(
-                  padding: const EdgeInsets.all(AppTokens.s3),
-                  decoration: BoxDecoration(
-                    color: selected ? scheme.primary.withValues(alpha: 0.08) : null,
-                    borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-                    border: Border.all(
-                      color: selected ? scheme.primary : scheme.outlineVariant,
-                      width: selected ? 1.5 : 1,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      // The whole row is the target; a tick reads more clearly
-                      // than a radio at this size (and Radio's group API is
-                      // deprecated in this Flutter version).
-                      Icon(
-                        selected ? Icons.check_circle : Icons.circle_outlined,
-                        size: 20,
-                        color: selected ? scheme.primary : scheme.outlineVariant,
-                      ),
-                      const SizedBox(width: AppTokens.s3),
-                      Icon(icon, size: 20, color: selected ? scheme.primary : scheme.onSurfaceVariant),
-                      const SizedBox(width: AppTokens.s3),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              title,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 13.5,
-                                color: selected ? scheme.primary : scheme.onSurface,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              subtitle,
-                              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant, height: 1.35),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ),
             );
           }).toList(),

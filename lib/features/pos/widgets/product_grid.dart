@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../core/theme.dart';
 import '../../../data/models/product.dart';
@@ -7,6 +8,7 @@ import '../../../core/reorder.dart';
 import '../../../data/models/store_settings.dart';
 import '../../../shared/currency.dart';
 import '../cart_controller.dart';
+import '../../../shared/app_ui.dart';
 
 class ProductGrid extends ConsumerWidget {
   const ProductGrid({
@@ -23,7 +25,11 @@ class ProductGrid extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (products.isEmpty) {
-      return _emptyState(context);
+      return const EmptyState(
+        icon: Symbols.search_off_rounded,
+        title: 'No products found',
+        message: 'Try a different search, or refresh to get the latest products.',
+      );
     }
 
     final cart = ref.watch(cartProvider);
@@ -35,7 +41,7 @@ class ProductGrid extends ConsumerWidget {
         maxCrossAxisExtent: 200,
         mainAxisSpacing: AppTokens.s3,
         crossAxisSpacing: AppTokens.s3,
-        childAspectRatio: 0.76,
+        childAspectRatio: 0.78,
       ),
       itemCount: products.length,
       itemBuilder: (context, i) {
@@ -50,37 +56,7 @@ class ProductGrid extends ConsumerWidget {
     );
   }
 
-  Widget _emptyState(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppTokens.s8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerLow,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(Icons.inventory_2_outlined, size: 36, color: scheme.outline),
-            ),
-            const SizedBox(height: AppTokens.s4),
-            Text('No products found',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: AppTokens.s1),
-            Text(
-              'Try a different search, or add products in the web app and refresh.',
-              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+
 }
 
 class _ProductCard extends StatefulWidget {
@@ -122,30 +98,26 @@ class _ProductCardState extends State<_ProductCard> {
     final outOfStock = counted && product.stock <= 0;
     final inCart = (widget.quantityInCart ?? 0) > 0;
 
-    final borderColor = inCart
-        ? scheme.primary
-        : (_hover ? scheme.outline : scheme.outlineVariant);
-
     return MouseRegion(
       cursor: outOfStock ? SystemMouseCursors.forbidden : SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
+        duration: AppTokens.motionFast,
         curve: Curves.easeOut,
         decoration: BoxDecoration(
-          color: scheme.surfaceContainerLowest,
+          color: _hover && !outOfStock
+              ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.04), scheme.surfaceContainerLowest)
+              : scheme.surfaceContainerLowest,
           borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-          border: Border.all(color: borderColor, width: inCart ? 1.5 : 1),
-          boxShadow: _hover && !outOfStock
-              ? [
-                  BoxShadow(
-                    color: scheme.primary.withValues(alpha: 0.08),
-                    blurRadius: 16,
-                    offset: const Offset(0, 6),
-                  ),
-                ]
-              : null,
+        ),
+        // Drawn over the tile, so choosing it never nudges what is inside.
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+          border: Border.all(
+            color: inCart ? scheme.primary : scheme.outlineVariant,
+            width: inCart ? 2 : 1,
+          ),
         ),
         child: Material(
           color: Colors.transparent,
@@ -163,14 +135,7 @@ class _ProductCardState extends State<_ProductCard> {
                         Positioned.fill(
                           child: Container(
                             decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: [
-                                  scheme.surfaceContainerLow,
-                                  scheme.surfaceContainerHigh,
-                                ],
-                              ),
+                              color: scheme.surfaceContainerLow,
                               borderRadius: BorderRadius.circular(AppTokens.radiusMd),
                             ),
                             child: product.imageUrls.isNotEmpty
@@ -182,7 +147,7 @@ class _ProductCardState extends State<_ProductCard> {
                                       width: double.infinity,
                                       errorBuilder: (_, _, _) => Center(
                                         child: Icon(
-                                          Icons.image_not_supported_outlined,
+                                          Symbols.image_rounded,
                                           color: scheme.outline,
                                           size: 28,
                                         ),
@@ -191,7 +156,7 @@ class _ProductCardState extends State<_ProductCard> {
                                   )
                                 : Center(
                                     child: Icon(
-                                      Icons.inventory_2_outlined,
+                                      Symbols.inventory_2_rounded,
                                       size: 32,
                                       color: scheme.outline,
                                     ),
@@ -203,32 +168,20 @@ class _ProductCardState extends State<_ProductCard> {
                             top: 6,
                             right: 6,
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: scheme.primary,
-                                borderRadius: BorderRadius.circular(20),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: scheme.primary.withValues(alpha: 0.4),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
+                                borderRadius: BorderRadius.circular(AppTokens.radiusFull),
                               ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.check, color: Colors.white, size: 11),
-                                  const SizedBox(width: 3),
-                                  Text(
-                                    formatQuantity(widget.quantityInCart!, isWeighed: product.isWeighed),
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
+                              child: Text(
+                                formatQuantity(widget.quantityInCart!, isWeighed: product.isWeighed),
+                                style: TextStyle(
+                                  color: scheme.onPrimary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ),
@@ -239,24 +192,9 @@ class _ProductCardState extends State<_ProductCard> {
                                 color: scheme.surface.withValues(alpha: 0.7),
                                 borderRadius: BorderRadius.circular(AppTokens.radiusMd),
                               ),
-                              child: Center(
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: scheme.error,
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: const Text(
-                                    'OUT OF STOCK',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 0.5,
-                                    ),
-                                  ),
-                                ),
-                              ),
+                              alignment: Alignment.topLeft,
+                              padding: const EdgeInsets.all(6),
+                              child: StatusChip('Out of stock', color: scheme.error),
                             ),
                           ),
                       ],
@@ -268,25 +206,30 @@ class _ProductCardState extends State<_ProductCard> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                      height: 1.25,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 14,
+                      height: 1.3,
                     ),
                   ),
                   const SizedBox(height: AppTokens.s1),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
+                      Flexible(
+                        flex: 2,
+                        child: Text(
                         formatCurrency(product.price, widget.settings),
-                        style: TextStyle(
-                          color: scheme.primary,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      _stockBadge(scheme, product, outOfStock, lowStock, counted),
+                      const SizedBox(width: AppTokens.s1),
+                      if (!outOfStock) Flexible(child: _stockLabel(scheme, product, lowStock)),
                     ],
                   ),
                 ],
@@ -298,52 +241,24 @@ class _ProductCardState extends State<_ProductCard> {
     );
   }
 
-  Widget _stockBadge(
-    ColorScheme scheme,
-    Product product,
-    bool out,
-    bool low,
-    bool counted,
-  ) {
-    if (out) return const SizedBox.shrink();
-    // Nothing to count, so no figure to show — but say which kind of item it
-    // is, or the tile shows a blank where every other one has a number and the
-    // cashier wonders what is missing.
-    if (!counted) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Text(
-          'Made to order',
-          style: TextStyle(
-            color: scheme.onSurfaceVariant,
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      );
-    }
-    final color = low ? AppTokens.brandWarning : scheme.onSurfaceVariant;
-    final bg = low
-        ? AppTokens.brandWarning.withValues(alpha: 0.12)
-        : scheme.surfaceContainerLow;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        '${formatQuantity(product.stock, isWeighed: product.isWeighed)} ${product.isWeighed ? 'kg' : ''}',
-        style: TextStyle(
-          color: color,
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
+  /// How many are left, in the quiet colour until it is worth noticing. A
+  /// made-to-order item holds no stock, so it says that instead of a blank
+  /// the cashier would wonder about.
+  Widget _stockLabel(ColorScheme scheme, Product product, bool low) {
+    final text = !product.trackStock
+        ? 'To order'
+        : '${formatQuantity(product.stock, isWeighed: product.isWeighed)}${product.isWeighed ? ' kg' : ''} left';
+    return Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: low
+            ? StatusChip.readable(AppTokens.brandWarning, Theme.of(context).brightness)
+            : scheme.onSurfaceVariant,
+        fontSize: 12,
+        fontWeight: low ? FontWeight.w600 : FontWeight.w400,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:printing/printing.dart';
 
 import '../../../app_providers.dart';
@@ -7,6 +8,7 @@ import '../../../core/app_prefs.dart';
 import '../../../core/escpos_transport.dart';
 import '../../../core/theme.dart';
 import '../../auth/auth_controller.dart';
+import '../../../shared/app_ui.dart';
 
 /// Point this till at the receipt printer on its counter.
 ///
@@ -18,10 +20,7 @@ class PrinterSettingsDialog extends ConsumerStatefulWidget {
   const PrinterSettingsDialog({super.key});
 
   static Future<void> show(BuildContext context) {
-    return showDialog<void>(
-      context: context,
-      builder: (_) => const PrinterSettingsDialog(),
-    );
+    return showDialog<void>(context: context, builder: (_) => const PrinterSettingsDialog());
   }
 
   @override
@@ -77,10 +76,7 @@ class _PrinterSettingsDialogState extends ConsumerState<PrinterSettingsDialog> {
     // A USB printer reachable directly beats everything else here, because it
     // needs nothing installed: no queue, no driver, no pairing. If exactly one
     // is plugged in and this till has nothing set up, that is the printer.
-    if (_selectedUrl == null &&
-        _usbDevice == null &&
-        _serialPort == null &&
-        _usbPrinters.length == 1) {
+    if (_selectedUrl == null && _usbDevice == null && _serialPort == null && _usbPrinters.length == 1) {
       setState(() {
         _connection = PrinterConnection.usbPrinter;
         _usbDevice = _usbPrinters.single.devicePath;
@@ -151,7 +147,8 @@ class _PrinterSettingsDialogState extends ConsumerState<PrinterSettingsDialog> {
       setState(() {
         _discovered = found;
         if (found.isEmpty) {
-          _message = 'No printers answered on this network. Check the printer is '
+          _message =
+              'No printers answered on this network. Check the printer is '
               'switched on and plugged into the same network as this till.';
           _messageIsError = true;
         }
@@ -244,14 +241,14 @@ class _PrinterSettingsDialogState extends ConsumerState<PrinterSettingsDialog> {
       return Container(
         padding: const EdgeInsets.all(AppTokens.s3),
         decoration: BoxDecoration(
-          color: scheme.errorContainer.withValues(alpha: 0.35),
+          color: scheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(AppTokens.radiusMd),
         ),
         child: Text(
           'No USB printer found. Plug the printer in, switch it on, then press '
-          'Refresh. Nothing needs to be installed first — Windows recognises a '
+          'Refresh. Nothing needs to be installed first: Windows recognises a '
           'receipt printer on its own.',
-          style: TextStyle(fontSize: 12, color: scheme.onSurface),
+          style: TextStyle(fontSize: 13, color: scheme.onSurface),
         ),
       );
     }
@@ -270,13 +267,9 @@ class _PrinterSettingsDialogState extends ConsumerState<PrinterSettingsDialog> {
                 for (final p in _usbPrinters)
                   RadioListTile<String?>(
                     value: p.devicePath,
-                    dense: true,
-                    secondary: const Icon(Icons.usb, size: 20),
+                    secondary: const Icon(Symbols.usb_rounded),
                     title: Text(p.label),
-                    subtitle: const Text(
-                      'Plugged in and ready — nothing to install',
-                      style: TextStyle(fontSize: 11),
-                    ),
+                    subtitle: const Text('Plugged in and ready', style: TextStyle(fontSize: 13)),
                   ),
               ],
             ),
@@ -291,14 +284,14 @@ class _PrinterSettingsDialogState extends ConsumerState<PrinterSettingsDialog> {
       return Container(
         padding: const EdgeInsets.all(AppTokens.s3),
         decoration: BoxDecoration(
-          color: scheme.errorContainer.withValues(alpha: 0.35),
+          color: scheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(AppTokens.radiusMd),
         ),
         child: Text(
           'No COM ports on this till. Switch the printer on, pair it under '
           'Settings › Bluetooth & devices, then press Refresh. Pairing usually '
-          'creates two ports — the outgoing one is the printer.',
-          style: TextStyle(fontSize: 12, color: scheme.onSurface),
+          'creates two ports. The outgoing one is the printer.',
+          style: TextStyle(fontSize: 13, color: scheme.onSurface),
         ),
       );
     }
@@ -317,17 +310,11 @@ class _PrinterSettingsDialogState extends ConsumerState<PrinterSettingsDialog> {
                 for (final p in _serialPorts)
                   RadioListTile<String?>(
                     value: p.port,
-                    dense: true,
-                    secondary: Icon(
-                      p.isBluetooth ? Icons.bluetooth : Icons.cable,
-                      size: 20,
-                    ),
+                    secondary: Icon(p.isBluetooth ? Symbols.bluetooth_rounded : Symbols.cable_rounded, size: 20),
                     title: Text(p.port),
                     subtitle: Text(
-                      p.isBluetooth
-                          ? 'Paired Bluetooth device'
-                          : 'Cable or USB-serial adapter',
-                      style: const TextStyle(fontSize: 11),
+                      p.isBluetooth ? 'Paired Bluetooth device' : 'Cable or USB-serial adapter',
+                      style: const TextStyle(fontSize: 13),
                     ),
                   ),
               ],
@@ -337,7 +324,7 @@ class _PrinterSettingsDialogState extends ConsumerState<PrinterSettingsDialog> {
         const SizedBox(height: AppTokens.s2),
         Row(
           children: [
-            Text('Speed', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            Text('Speed', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
             const SizedBox(width: AppTokens.s3),
             DropdownButton<int>(
               value: _serialBaud,
@@ -357,7 +344,7 @@ class _PrinterSettingsDialogState extends ConsumerState<PrinterSettingsDialog> {
                 // Bluetooth ignores this outright; a cable printer does not,
                 // and a mismatch there prints a page of accented punctuation.
                 'Leave at 9600 unless the printer says otherwise.',
-                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
               ),
             ),
           ],
@@ -378,260 +365,214 @@ class _PrinterSettingsDialogState extends ConsumerState<PrinterSettingsDialog> {
           future: _printers,
           builder: (context, snap) {
             if (snap.connectionState != ConnectionState.done) {
-              return const SizedBox(
-                height: 220,
-                child: Center(child: CircularProgressIndicator()),
-              );
+              return const SizedBox(height: 220, child: Center(child: CircularProgressIndicator()));
             }
             final printers = snap.data ?? const <Printer>[];
 
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Receipts print straight to the printer chosen here, with no '
-                  'dialog. This is set per till, not per store.',
-                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                ),
-                const SizedBox(height: AppTokens.s3),
+            return SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Receipts print straight to the printer chosen here, with no '
+                    'dialog. This is for this till only.',
+                    style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: AppTokens.s3),
 
-                // How the printer is reached. Raw is the right default for
-                // thermal hardware: it is faster, and it is the only path that
-                // can cut the paper or open the cash drawer.
-                SegmentedButton<PrinterConnection>(
-                  segments: const [
-                    ButtonSegment(
-                      value: PrinterConnection.usbPrinter,
-                      label: Text('USB'),
-                      icon: Icon(Icons.usb, size: 16),
-                    ),
-                    ButtonSegment(
-                      value: PrinterConnection.rawWindows,
-                      label: Text('Windows'),
-                      icon: Icon(Icons.print_outlined, size: 16),
-                    ),
-                    ButtonSegment(
-                      value: PrinterConnection.serial,
-                      label: Text('Bluetooth'),
-                      icon: Icon(Icons.bluetooth, size: 16),
-                    ),
-                    ButtonSegment(
-                      value: PrinterConnection.network,
-                      label: Text('Network'),
-                      icon: Icon(Icons.lan_outlined, size: 16),
-                    ),
-                    ButtonSegment(
-                      value: PrinterConnection.driver,
-                      label: Text('Driver'),
-                      icon: Icon(Icons.description_outlined, size: 16),
-                    ),
-                  ],
-                  selected: {_connection},
-                  onSelectionChanged: (v) => setState(() => _connection = v.first),
-                ),
-                const SizedBox(height: AppTokens.s2),
-                Text(
-                  switch (_connection) {
+                  // How the printer is reached. Raw is the right default for
+                  // thermal hardware: it is faster, and it is the only path that
+                  // can cut the paper or open the cash drawer.
+                  FilterPills<PrinterConnection>(
+                    options: const {
+                      PrinterConnection.usbPrinter: 'USB',
+                      PrinterConnection.rawWindows: 'Windows',
+                      PrinterConnection.serial: 'Bluetooth',
+                      PrinterConnection.network: 'Network',
+                      PrinterConnection.driver: 'Driver',
+                    },
+                    value: _connection,
+                    onChanged: (v) => setState(() => _connection = v),
+                  ),
+                  const SizedBox(height: AppTokens.s2),
+                  Text(switch (_connection) {
                     PrinterConnection.usbPrinter =>
-                      'For a receipt printer plugged in by USB. Nothing to install — it prints straight to the device, cuts the paper and can open the cash drawer.',
+                      'For a receipt printer plugged in by USB. Nothing to install. Cuts the paper, and can open the cash drawer.',
                     PrinterConnection.rawWindows =>
                       'For a printer already set up in Windows. Sends receipt commands straight to it. Cuts the paper, and can open the cash drawer.',
                     PrinterConnection.serial =>
-                      'For a pocket or mobile printer. Pair it in Windows Bluetooth settings first — that creates the COM port listed below.',
+                      'For a pocket or mobile printer. Pair it in Windows Bluetooth settings first. It then shows in the list below.',
                     PrinterConnection.network =>
                       'For a printer with its own IP address. Several tills can share one printer this way.',
                     PrinterConnection.driver =>
-                      'Renders a page and hands it to the Windows driver. Slower, and cannot cut or open the drawer — use only for a normal page printer.',
-                  },
-                  style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-                ),
-                const SizedBox(height: AppTokens.s3),
+                      'Renders a page and hands it to the Windows driver. Slower, and cannot cut or open the drawer. Only for a normal page printer.',
+                  }, style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+                  const SizedBox(height: AppTokens.s3),
 
-                if (_connection == PrinterConnection.usbPrinter)
-                  _usbPicker(scheme)
-                else if (_connection == PrinterConnection.serial)
-                  _serialPicker(scheme)
-                else if (printers.isEmpty)
-                  Container(
-                    padding: const EdgeInsets.all(AppTokens.s3),
-                    decoration: BoxDecoration(
-                      color: scheme.errorContainer.withValues(alpha: 0.35),
-                      borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+                  if (_connection == PrinterConnection.usbPrinter)
+                    _usbPicker(scheme)
+                  else if (_connection == PrinterConnection.serial)
+                    _serialPicker(scheme)
+                  else if (printers.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(AppTokens.s3),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+                      ),
+                      child: Text(
+                        'No printers found. Install the printer in Windows first: '
+                        'once it appears in Settings › Printers & scanners it will '
+                        'show up here.',
+                        style: TextStyle(fontSize: 13, color: scheme.onSurface),
+                      ),
+                    )
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 240),
+                      child: RadioGroup<String?>(
+                        groupValue: _selectedUrl,
+                        onChanged: (v) => _selectPrinter(v, printers),
+                        child: ListView(
+                          shrinkWrap: true,
+                          children: [
+                            // Always offered: a till that would rather keep the
+                            // OS dialog must be able to get back to it.
+                            const RadioListTile<String?>(
+                              value: null,
+                              title: Text('Ask every time (system dialog)'),
+                              subtitle: Text('Choose the printer on each receipt.', style: TextStyle(fontSize: 13)),
+                            ),
+                            for (final p in printers)
+                              RadioListTile<String?>(
+                                value: p.url,
+                                title: Text(p.name),
+                                subtitle: Text(
+                                  [
+                                    if (p.isDefault) 'System default',
+                                    if (!p.isAvailable) 'Currently offline',
+                                  ].join(' · '),
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
-                    child: Text(
-                      'No printers found. Install the printer in Windows first — '
-                      'once it appears in Settings › Printers & scanners it will '
-                      'show up here.',
-                      style: TextStyle(fontSize: 12, color: scheme.onSurface),
-                    ),
-                  )
-                else
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 240),
-                    child: RadioGroup<String?>(
-                      groupValue: _selectedUrl,
-                      onChanged: (v) => _selectPrinter(v, printers),
-                      child: ListView(
-                        shrinkWrap: true,
-                        children: [
-                          // Always offered: a till that would rather keep the
-                          // OS dialog must be able to get back to it.
-                          const RadioListTile<String?>(
-                            value: null,
-                            dense: true,
-                            title: Text('Ask every time (system dialog)'),
-                            subtitle: Text(
-                              'The current behaviour — choose the printer on each receipt.',
-                              style: TextStyle(fontSize: 11),
+
+                  if (_connection == PrinterConnection.network) ...[
+                    const SizedBox(height: AppTokens.s3),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: _host,
+                            decoration: const InputDecoration(
+                              labelText: 'Printer IP address',
+                              hintText: '192.168.1.50',
                             ),
                           ),
-                          for (final p in printers)
-                            RadioListTile<String?>(
-                              value: p.url,
-                              dense: true,
-                              title: Text(p.name),
-                              subtitle: Text(
-                                [
-                                  if (p.isDefault) 'System default',
-                                  if (!p.isAvailable) 'Currently offline',
-                                ].join(' · '),
-                                style: const TextStyle(fontSize: 11),
-                              ),
+                        ),
+                        const SizedBox(width: AppTokens.s2),
+                        Expanded(
+                          child: TextField(
+                            controller: _port,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'Port', hintText: '9100'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppTokens.s1),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _scanning
+                                  ? 'Looking for printers on this network…'
+                                  : 'Almost every network printer listens on 9100.',
+                              style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
                             ),
+                          ),
+                          TextButton.icon(
+                            onPressed: _scanning ? null : _scanNetwork,
+                            icon: const Icon(Symbols.wifi_find_rounded),
+                            label: Text(_scanning ? 'Scanning…' : 'Find printers'),
+                          ),
                         ],
                       ),
                     ),
-                  ),
+                    // Anything answering on the printing port. Offered as a list
+                    // because a shop can have more than one, and the address is
+                    // otherwise something nobody has to hand.
+                    for (final d in _discovered)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Symbols.print_rounded),
+                        title: Text(d.host, style: const TextStyle(fontSize: 13)),
+                        subtitle: Text('Port ${d.port}', style: const TextStyle(fontSize: 13)),
+                        trailing: TextButton(
+                          onPressed: () => setState(() {
+                            _host.text = d.host;
+                            _port.text = '${d.port}';
+                          }),
+                          child: const Text('Use'),
+                        ),
+                      ),
+                  ],
 
-                if (_connection == PrinterConnection.network) ...[
                   const SizedBox(height: AppTokens.s3),
                   Row(
                     children: [
-                      Expanded(
-                        flex: 3,
-                        child: TextField(
-                          controller: _host,
-                          decoration: const InputDecoration(
-                            labelText: 'Printer IP address',
-                            hintText: '192.168.1.50',
-                            isDense: true,
-                          ),
-                        ),
+                      Text('Paper width', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+                      const SizedBox(width: AppTokens.s3),
+                      SegmentedButton<ReceiptPaperWidth>(
+                        segments: [
+                          for (final w in ReceiptPaperWidth.values) ButtonSegment(value: w, label: Text(w.label)),
+                        ],
+                        selected: {_width},
+                        onSelectionChanged: (s) => setState(() => _width = s.first),
                       ),
-                      const SizedBox(width: AppTokens.s2),
-                      Expanded(
-                        child: TextField(
-                          controller: _port,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Port',
-                            hintText: '9100',
-                            isDense: true,
-                          ),
-                        ),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: _refresh,
+                        icon: const Icon(Symbols.refresh_rounded),
+                        label: const Text('Refresh'),
                       ),
                     ],
                   ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppTokens.s1),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _scanning
-                                ? 'Looking for printers on this network…'
-                                : 'Almost every network printer listens on 9100.',
-                            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-                          ),
-                        ),
-                        TextButton.icon(
-                          onPressed: _scanning ? null : _scanNetwork,
-                          icon: const Icon(Icons.wifi_find, size: 18),
-                          label: Text(_scanning ? 'Scanning…' : 'Find printers'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Anything answering on the printing port. Offered as a list
-                  // because a shop can have more than one, and the address is
-                  // otherwise something nobody has to hand.
-                  for (final d in _discovered)
-                    ListTile(
-                      dense: true,
+
+                  if (_connection != PrinterConnection.driver)
+                    CheckboxListTile(
+                      value: _drawer,
+                      onChanged: (v) => setState(() => _drawer = v ?? false),
                       contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.print_outlined, size: 20),
-                      title: Text(d.host, style: const TextStyle(fontSize: 13)),
-                      subtitle: Text('Port ${d.port}', style: const TextStyle(fontSize: 11)),
-                      trailing: TextButton(
-                        onPressed: () => setState(() {
-                          _host.text = d.host;
-                          _port.text = '${d.port}';
-                        }),
-                        child: const Text('Use'),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const Text('Open the cash drawer on each receipt', style: TextStyle(fontSize: 13)),
+                      subtitle: Text(
+                        "Only works for a drawer wired to the printer's RJ11 port.",
+                        style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
                       ),
                     ),
-                ],
 
-                const SizedBox(height: AppTokens.s3),
-                Row(
-                  children: [
-                    Text('Paper width', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-                    const SizedBox(width: AppTokens.s3),
-                    SegmentedButton<ReceiptPaperWidth>(
-                      segments: [
-                        for (final w in ReceiptPaperWidth.values)
-                          ButtonSegment(value: w, label: Text(w.label)),
-                      ],
-                      selected: {_width},
-                      onSelectionChanged: (s) => setState(() => _width = s.first),
-                    ),
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: _refresh,
-                      icon: const Icon(Icons.refresh, size: 18),
-                      label: const Text('Refresh'),
+                  if (_message != null) ...[
+                    const SizedBox(height: AppTokens.s2),
+                    Text(
+                      _message!,
+                      style: TextStyle(fontSize: 13, color: _messageIsError ? scheme.error : scheme.primary),
                     ),
                   ],
-                ),
-
-                if (_connection != PrinterConnection.driver)
-                  CheckboxListTile(
-                    value: _drawer,
-                    onChanged: (v) => setState(() => _drawer = v ?? false),
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    title: const Text(
-                      'Open the cash drawer on each receipt',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                    subtitle: Text(
-                      "Only works for a drawer wired to the printer's RJ11 port.",
-                      style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-                    ),
-                  ),
-
-                if (_message != null) ...[
-                  const SizedBox(height: AppTokens.s2),
-                  Text(
-                    _message!,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: _messageIsError ? scheme.error : scheme.primary,
-                    ),
-                  ),
                 ],
-              ],
+              ),
             );
           },
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: _testing ? null : () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
+        TextButton(onPressed: _testing ? null : () => Navigator.pop(context), child: const Text('Cancel')),
         TextButton(
           onPressed: _testing
               ? null

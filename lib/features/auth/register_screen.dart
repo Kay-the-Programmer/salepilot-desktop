@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/branding.dart';
 import '../../core/theme.dart';
 import '../../data/api/api_client.dart';
 import 'auth_controller.dart';
+import '../../shared/app_ui.dart';
 
 /// Two-step "Create your account":
 ///   1. Collect name/email/password → POST /auth/register (emails an OTP).
@@ -111,7 +113,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         scrolledUnderElevation: 0,
         leading: _otpSent
             ? IconButton(
-                icon: const Icon(Icons.arrow_back_rounded),
+                icon: const Icon(Symbols.arrow_back_rounded),
                 tooltip: 'Back',
                 onPressed: auth.loading ? null : _editEmail,
               )
@@ -135,14 +137,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       style: Theme.of(context)
                           .textTheme
                           .titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w800),
+                          ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                   ],
                 ),
                 const SizedBox(height: AppTokens.s8),
                 Text(
                   _otpSent ? 'Verify your email' : 'Create your account',
-                  style: Theme.of(context).textTheme.headlineLarge,
+                  style: Theme.of(context).textTheme.headlineMedium,
                 ),
                 const SizedBox(height: AppTokens.s2),
                 Text(
@@ -170,28 +172,28 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          _Label('Full name'),
+          SectionLabel('Full name'),
           const SizedBox(height: AppTokens.s2),
           TextFormField(
             controller: _nameCtrl,
             textCapitalization: TextCapitalization.words,
             autofillHints: const [AutofillHints.name],
             decoration: const InputDecoration(
-              hintText: 'Jane Doe',
-              prefixIcon: Icon(Icons.person_outline_rounded, size: 18),
+              hintText: 'Mary Tembo',
+              prefixIcon: Icon(Symbols.person_rounded),
             ),
             validator: (v) => (v == null || v.trim().isEmpty) ? 'Name is required' : null,
           ),
           const SizedBox(height: AppTokens.s4),
-          _Label('Email'),
+          SectionLabel('Email'),
           const SizedBox(height: AppTokens.s2),
           TextFormField(
             controller: _emailCtrl,
             keyboardType: TextInputType.emailAddress,
             autofillHints: const [AutofillHints.email, AutofillHints.username],
             decoration: const InputDecoration(
-              hintText: 'you@company.com',
-              prefixIcon: Icon(Icons.alternate_email_rounded, size: 18),
+              hintText: 'you@example.com',
+              prefixIcon: Icon(Symbols.mail_rounded),
             ),
             validator: (v) {
               if (v == null || v.trim().isEmpty) return 'Email is required';
@@ -200,7 +202,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             },
           ),
           const SizedBox(height: AppTokens.s4),
-          _Label('Password'),
+          SectionLabel('Password'),
           const SizedBox(height: AppTokens.s2),
           TextFormField(
             controller: _passwordCtrl,
@@ -208,10 +210,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             autofillHints: const [AutofillHints.newPassword],
             decoration: InputDecoration(
               hintText: 'At least 8 characters',
-              prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
+              prefixIcon: const Icon(Symbols.lock_rounded),
               suffixIcon: IconButton(
                 icon: Icon(
-                  _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                  _obscure ? Symbols.visibility_rounded : Symbols.visibility_off_rounded,
                   size: 18,
                 ),
                 onPressed: () => setState(() => _obscure = !_obscure),
@@ -259,7 +261,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        _Label('Verification code'),
+        SectionLabel('Verification code'),
         const SizedBox(height: AppTokens.s2),
         TextField(
           controller: _otpCtrl,
@@ -270,7 +272,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           style: const TextStyle(
             fontSize: 24,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             letterSpacing: 8,
           ),
           decoration: const InputDecoration(
@@ -321,39 +323,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       height: 48,
       child: FilledButton(
         onPressed: loading ? null : onPressed,
-        style: FilledButton.styleFrom(
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: -0.1),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTokens.radiusMd)),
-        ),
         child: loading
-            ? const SizedBox(
-                height: 18,
-                width: 18,
-                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-              )
+            ? const BusyDot(size: 20)
             : Text(label),
       ),
     );
   }
 }
 
-class _Label extends StatelessWidget {
-  const _Label(this.text);
-  final String text;
 
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: TextStyle(
-        color: Theme.of(context).colorScheme.onSurface,
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.1,
-      ),
-    );
-  }
-}
 
 class _ErrorBanner extends StatelessWidget {
   const _ErrorBanner({required this.message});
@@ -365,14 +343,13 @@ class _ErrorBanner extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(AppTokens.s3),
       decoration: BoxDecoration(
-        color: scheme.errorContainer.withValues(alpha: 0.5),
+        color: scheme.errorContainer,
         borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        border: Border.all(color: scheme.error.withValues(alpha: 0.25)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline_rounded, color: scheme.error, size: 18),
+          Icon(Symbols.error_rounded, color: scheme.error, size: 18),
           const SizedBox(width: 10),
           Expanded(
             child: Text(

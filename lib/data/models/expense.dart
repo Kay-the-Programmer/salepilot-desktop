@@ -7,22 +7,28 @@ class ExpenseAccount {
     required this.id,
     required this.name,
     this.number,
+    this.subType,
   });
 
   final String id;
   final String name;
   final String? number;
 
+  /// 'cash', 'bank', or 'accounts_payable' when it is to be paid later.
+  final String? subType;
+
   factory ExpenseAccount.fromJson(Map<String, dynamic> json) => ExpenseAccount(
         id: json['id']?.toString() ?? '',
         name: json['name']?.toString() ?? '',
         number: json['number']?.toString(),
+        subType: json['subType']?.toString(),
       );
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         if (number != null) 'number': number,
+        if (subType != null) 'subType': subType,
       };
 
   /// "6100 · Transport" when the account is numbered, else just the name.

@@ -153,8 +153,12 @@ class AuthRepository {
   /// Re-fetch the current user (incl. subscription fields) and refresh the
   /// cached copy so offline access decisions use the latest known state.
   Future<AppUser> refreshMe() async {
+    final token = await store.readToken();
     final user = await fetchMe();
-    await store.writeUserJson(jsonEncode(user.toJson()));
+    // Not if somebody signed out or in while the server was answering.
+    if (await store.readToken() == token) {
+      await store.writeUserJson(jsonEncode(user.toJson()));
+    }
     return user;
   }
 

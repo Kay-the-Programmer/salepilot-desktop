@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app_providers.dart';
 import '../../core/reorder.dart';
+import '../../core/trading_day.dart';
 import '../../data/db/app_database.dart';
 import '../../data/models/product.dart';
 import '../auth/auth_controller.dart';
@@ -166,6 +167,7 @@ final localDashboardStatsProvider = StreamProvider<DashboardStats>((ref) {
       range,
       storeThreshold:
           ref.watch(posDataProvider).settings?.lowStockThreshold ?? 0,
+      dayStartHour: ref.watch(posDataProvider).settings?.dayStartHour ?? 0,
     );
   });
 });
@@ -185,10 +187,11 @@ final remoteDashboardTotalsProvider =
     FutureProvider.autoDispose<RemoteTotals?>((ref) async {
   final api = ref.watch(apiClientProvider);
   final range = ref.watch(dashboardRangeProvider);
+  final dayStartHour = ref.watch(posDataProvider.select((s) => s.settings?.dayStartHour ?? 0));
   try {
     final res = await api.get('/metrics', query: {
       'keys': 'revenue,orders,gross_profit,low_stock,out_of_stock,stock_value',
-      ...metricsPeriodQuery(range),
+      ...metricsPeriodQuery(range, dayStartHour: dayStartHour),
     });
     final metrics = (res is Map ? res['metrics'] : null);
     if (metrics is! Map) return null;
@@ -218,7 +221,7 @@ final remoteDashboardTotalsProvider =
 /// The `/metrics` period parameters for a range. The server's preset names are
 /// the shared vocabulary; "last 30 days" has no preset, so it is sent as a
 /// custom range of 30 local days ending today.
-Map<String, String> metricsPeriodQuery(DashboardRange range) {
+Map<String, String> metricsPeriodQuery(DashboardRange range, {int dayStartHour = 0}) {
   switch (range) {
     case DashboardRange.today:
       return {'period': 'today'};
@@ -229,7 +232,7 @@ Map<String, String> metricsPeriodQuery(DashboardRange range) {
     case DashboardRange.all:
       return {'period': 'all'};
     case DashboardRange.days30:
-      final (start, end) = _rangeDates(range);
+      final (start, end) = scorecardRangeDates(range, dayStartHour: dayStartHour);
       return {'startDate': start, 'endDate': end};
   }
 }
@@ -283,16 +286,20 @@ final dashboardStatsProvider = Provider<AsyncValue<DashboardStats>>((ref) {
 /// The selected period as the dates the server wants, for callers outside this
 /// file. The scorecard uses it so a cashier's "Last 7 days" covers exactly the
 /// days an owner's "Last 7 days" covers — one definition, not two.
-(String, String) scorecardRangeDates(DashboardRange range) => _rangeDates(range);
-
-(String, String) _rangeDates(DashboardRange range) {
-  final now = DateTime.now();
-  final today = DateTime(now.year, now.month, now.day);
+///
+/// [dayStartHour] is the shop's trading-day hour: at 01:30 in a bar, "today"
+/// is still the night that is being worked.
+(String, String) scorecardRangeDates(
+  DashboardRange range, {
+  int dayStartHour = 0,
+  DateTime? nowOverride,
+}) {
+  final today = tradingDayOf(nowOverride ?? DateTime.now(), dayStartHour);
   final start = switch (range) {
     DashboardRange.today => today,
     DashboardRange.week => today.subtract(const Duration(days: 6)),
     DashboardRange.days30 => today.subtract(const Duration(days: 29)),
-    DashboardRange.thisMonth => DateTime(now.year, now.month, 1),
+    DashboardRange.thisMonth => DateTime(today.year, today.month, 1),
     // "All time" — the epoch is the server's own default for no start date.
     DashboardRange.all => DateTime(1970, 1, 1),
   };
@@ -310,8 +317,12 @@ DashboardStats computeDashboardStats(
   // own. A parameter rather than a provider read because this function is
   // pure and tested as such; 0 means unset and core/reorder falls back to 5.
   double storeThreshold = 0,
+  // The hour the shop's trading day starts. Every moment below is moved back
+  // by it, so the calendar arithmetic cuts the days where the shop does.
+  int dayStartHour = 0,
 }) {
-  final now = nowOverride ?? DateTime.now();
+  final shift = Duration(hours: dayStartHour);
+  final now = (nowOverride ?? DateTime.now()).subtract(shift);
   final startOfToday = DateTime(now.year, now.month, now.day);
 
   // Period window [start, now] and its comparison window, by the shared rule
@@ -364,7 +375,7 @@ DashboardStats computeDashboardStats(
   final hourly = range == DashboardRange.today;
 
   for (final s in sales) {
-    final ts = DateTime.tryParse(s.timestamp)?.toLocal();
+    final ts = DateTime.tryParse(s.timestamp)?.toLocal().subtract(shift);
     if (ts == null) continue;
     if (earliestSale == null || ts.isBefore(earliestSale)) earliestSale = ts;
 
@@ -445,6 +456,7 @@ DashboardStats computeDashboardStats(
     now: now,
     start: start,
     earliestSale: earliestSale,
+    dayStartHour: dayStartHour,
   );
 
   final topProducts = productAgg.values
@@ -462,7 +474,8 @@ DashboardStats computeDashboardStats(
   int out = 0;
   double value = 0;
   for (final p in products) {
-    if (!p.isActive) continue;
+    // Made-to-order dishes have no stock to run out of.
+    if (!p.isActive || !p.trackStock) continue;
     if (p.stock <= 0) {
       out++;
     } else if (isLow(
@@ -504,17 +517,18 @@ List<SeriesPoint> _buildSeries({
   required DateTime now,
   required DateTime? start,
   required DateTime? earliestSale,
+  required int dayStartHour,
 }) {
   if (range == DashboardRange.today) {
-    // Hourly, midnight → current hour.
+    // Hourly, the day's opening hour → current hour.
     final points = <SeriesPoint>[];
     for (int h = 0; h <= now.hour; h++) {
       final b = buckets['$h'];
       points.add(SeriesPoint(
-        date: startOfToday.add(Duration(hours: h)),
+        date: startOfToday.add(Duration(hours: h + dayStartHour)),
         revenue: b?.revenue ?? 0,
         count: b?.count ?? 0,
-        label: h % 6 == 0 ? _hourLabel(h) : '',
+        label: h % 6 == 0 ? _hourLabel((h + dayStartHour) % 24) : '',
       ));
     }
     // Always label the last point so the axis reads to "now".

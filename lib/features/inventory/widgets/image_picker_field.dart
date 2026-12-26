@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../core/theme.dart';
 
@@ -73,7 +74,7 @@ class ImagePickerField extends StatelessWidget {
           '${paths.length}/$maxImages images · JPG, PNG, WebP',
           style: TextStyle(
             color: scheme.onSurfaceVariant,
-            fontSize: 11.5,
+            fontSize: 12,
             fontWeight: FontWeight.w500,
           ),
         ),
@@ -107,7 +108,7 @@ class _Thumb extends StatelessWidget {
                   path,
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => Icon(
-                    Icons.broken_image_outlined,
+                    Symbols.broken_image_rounded,
                     size: 24,
                     color: scheme.outline,
                   ),
@@ -116,7 +117,7 @@ class _Thumb extends StatelessWidget {
                   File(path),
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => Icon(
-                    Icons.broken_image_outlined,
+                    Symbols.broken_image_rounded,
                     size: 24,
                     color: scheme.outline,
                   ),
@@ -134,7 +135,7 @@ class _Thumb extends StatelessWidget {
               child: const Padding(
                 padding: EdgeInsets.all(3),
                 child: Icon(
-                  Icons.close_rounded,
+                  Symbols.close_rounded,
                   size: 12,
                   color: Colors.white,
                 ),
@@ -172,7 +173,7 @@ class _AddTile extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              Icons.add_photo_alternate_outlined,
+              Symbols.add_photo_alternate_rounded,
               size: 22,
               color: scheme.onSurfaceVariant,
             ),
@@ -181,7 +182,7 @@ class _AddTile extends StatelessWidget {
               'Add',
               style: TextStyle(
                 color: scheme.onSurfaceVariant,
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
             ),

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../app_providers.dart';
 import '../../../core/theme.dart';
 import '../../../data/models/category.dart';
+import '../../../shared/app_ui.dart';
 
 /// Pops a sheet to pick (or create) a category. Returns the chosen
 /// [Category], or `null` if the user cancelled / cleared the selection.
@@ -27,7 +29,14 @@ class CategoryPickerDialog extends ConsumerStatefulWidget {
 }
 
 class _CategoryPickerDialogState extends ConsumerState<CategoryPickerDialog> {
+  final _search = TextEditingController();
   String _q = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
   bool _creating = false;
 
   @override
@@ -36,9 +45,6 @@ class _CategoryPickerDialogState extends ConsumerState<CategoryPickerDialog> {
     final categoriesAsync = ref.watch(categoriesListProvider);
 
     return Dialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTokens.radius2xl),
-      ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460, maxHeight: 600),
         child: Column(
@@ -46,18 +52,14 @@ class _CategoryPickerDialogState extends ConsumerState<CategoryPickerDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _header(scheme),
-            const Divider(height: 1),
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppTokens.s4, AppTokens.s4, AppTokens.s4, AppTokens.s2,
               ),
-              child: TextField(
+              child: AppSearchField(
+                controller: _search,
                 autofocus: true,
-                decoration: const InputDecoration(
-                  hintText: 'Search or type to create new…',
-                  prefixIcon: Icon(Icons.search_rounded, size: 18),
-                  isDense: true,
-                ),
+                hint: 'Search, or type a new one',
                 onChanged: (v) => setState(() => _q = v),
               ),
             ),
@@ -70,20 +72,18 @@ class _CategoryPickerDialogState extends ConsumerState<CategoryPickerDialog> {
                     Center(child: Text('Error: $e')),
               ),
             ),
-            const Divider(height: 1),
             Padding(
               padding: const EdgeInsets.all(AppTokens.s3),
               child: Row(
                 children: [
                   TextButton.icon(
-                    icon: const Icon(Icons.do_not_disturb_alt_outlined,
-                        size: 16),
-                    label: const Text('Clear selection'),
+                    icon: const Icon(Symbols.block_rounded),
+                    label: const Text('No category'),
                     onPressed: () => Navigator.of(context)
                         .pop(Category(id: '', name: '')),
                   ),
                   const Spacer(),
-                  OutlinedButton(
+                  TextButton(
                     onPressed: () => Navigator.of(context).pop(null),
                     child: const Text('Cancel'),
                   ),
@@ -96,54 +96,7 @@ class _CategoryPickerDialogState extends ConsumerState<CategoryPickerDialog> {
     );
   }
 
-  Widget _header(ColorScheme scheme) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppTokens.s5, AppTokens.s5, AppTokens.s3, AppTokens.s4,
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: scheme.primary.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-            ),
-            child: Icon(Icons.folder_outlined,
-                size: 20, color: scheme.primary),
-          ),
-          const SizedBox(width: AppTokens.s3),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'CHOOSE CATEGORY',
-                  style: TextStyle(
-                    color: scheme.onSurfaceVariant,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Group products for reporting',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.close_rounded, size: 20),
-            onPressed: () => Navigator.of(context).pop(null),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _header(ColorScheme scheme) => const DialogHeader(title: 'Category');
 
   Widget _list(ColorScheme scheme, List<Category> all) {
     final q = _q.trim().toLowerCase();
@@ -157,18 +110,10 @@ class _CategoryPickerDialogState extends ConsumerState<CategoryPickerDialog> {
     final showCreate = q.isNotEmpty && !exactMatch;
 
     if (filtered.isEmpty && !showCreate) {
-      return Padding(
-        padding: const EdgeInsets.all(AppTokens.s5),
-        child: Center(
-          child: Text(
-            'No categories yet — type a name to create one.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: scheme.onSurfaceVariant,
-              fontSize: 13,
-            ),
-          ),
-        ),
+      return const EmptyState(
+        icon: Symbols.folder_rounded,
+        title: 'No categories yet',
+        message: 'Type a name above to create one.',
       );
     }
 
@@ -182,83 +127,21 @@ class _CategoryPickerDialogState extends ConsumerState<CategoryPickerDialog> {
     );
   }
 
-  Widget _createTile(ColorScheme scheme, String name) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 4),
-      decoration: BoxDecoration(
-        color: scheme.primary.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-        border: Border.all(
-          color: scheme.primary.withValues(alpha: 0.25),
-        ),
-      ),
-      child: ListTile(
-        leading: Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: scheme.primary.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-          ),
-          child: Icon(Icons.add_rounded, color: scheme.primary, size: 18),
-        ),
-        title: Text(
-          'Create "$name"',
-          style: TextStyle(
-            color: scheme.primary,
-            fontWeight: FontWeight.w700,
-            fontSize: 13,
-          ),
-        ),
-        trailing: _creating
-            ? const SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : null,
+  Widget _createTile(ColorScheme scheme, String name) => ListTile(
+        leading: Icon(Symbols.add_rounded, color: scheme.primary),
+        title: Text('Create "$name"', style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w600)),
+        trailing: _creating ? const BusyDot() : null,
         onTap: _creating ? null : () => _createAndReturn(name),
-      ),
-    );
-  }
+      );
 
   Widget _categoryTile(ColorScheme scheme, Category c) {
     final selected = c.id == widget.currentId;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 4),
-      decoration: BoxDecoration(
-        color: selected
-            ? scheme.primary.withValues(alpha: 0.06)
-            : null,
-        borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-      ),
-      child: ListTile(
-        leading: Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-          ),
-          child: Icon(
-            Icons.folder_outlined,
-            color: scheme.onSurfaceVariant,
-            size: 16,
-          ),
-        ),
-        title: Text(
-          c.name,
-          style: TextStyle(
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-            fontSize: 13.5,
-            color: selected ? scheme.primary : scheme.onSurface,
-          ),
-        ),
-        trailing: selected
-            ? Icon(Icons.check_rounded, size: 18, color: scheme.primary)
-            : null,
-        onTap: () => Navigator.of(context).pop(c),
-      ),
+    return ListTile(
+      selected: selected,
+      leading: Icon(Symbols.folder_rounded, fill: selected ? 1 : 0),
+      title: Text(c.name),
+      trailing: selected ? const Icon(Symbols.check_rounded) : null,
+      onTap: () => Navigator.of(context).pop(c),
     );
   }
 

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../core/tax/tax_engine.dart';
 
 class Product {
@@ -22,6 +24,9 @@ class Product {
     this.itemKind,
     String taxClass = 'standard',
     this.updatedAt,
+    this.wholesalePrice,
+    this.priceTiers = const [],
+    this.sellPacks = const [],
   }) : taxClass = normalizeTaxClass(taxClass);
 
   final String id;
@@ -70,6 +75,16 @@ class Product {
   final String taxClass;
   final String? updatedAt;
 
+  /// What a wholesale buyer pays for one, when set. See
+  /// `core/pricing/wholesale_pricing.dart`.
+  final double? wholesalePrice;
+
+  /// Quantity breaks, as the server stores them: `[{minQty, price}]`.
+  final List<Map<String, dynamic>> priceTiers;
+
+  /// Packs it sells in: `[{name, units, price, barcode}]`.
+  final List<Map<String, dynamic>> sellPacks;
+
   bool get isActive => status == 'active';
   bool get isWeighed => unitOfMeasure == 'kg';
   double get step => isWeighed ? 0.1 : 1.0;
@@ -95,6 +110,9 @@ class Product {
     String? itemKind,
     String? taxClass,
     String? updatedAt,
+    double? wholesalePrice,
+    List<Map<String, dynamic>>? priceTiers,
+    List<Map<String, dynamic>>? sellPacks,
   }) {
     return Product(
       id: id ?? this.id,
@@ -117,6 +135,9 @@ class Product {
       itemKind: itemKind ?? this.itemKind,
       taxClass: taxClass ?? this.taxClass,
       updatedAt: updatedAt ?? this.updatedAt,
+      wholesalePrice: wholesalePrice ?? this.wholesalePrice,
+      priceTiers: priceTiers ?? this.priceTiers,
+      sellPacks: sellPacks ?? this.sellPacks,
     );
   }
 
@@ -176,6 +197,12 @@ class Product {
       itemKind: (json['itemKind'] ?? json['item_kind'])?.toString(),
       taxClass: '${json['taxClass'] ?? json['tax_class'] ?? 'standard'}',
       updatedAt: json['updatedAt']?.toString(),
+      wholesalePrice: () {
+        final n = _toDoubleOrNull(json['wholesalePrice'] ?? json['wholesale_price']);
+        return n != null && n > 0 ? n : null;
+      }(),
+      priceTiers: jsonRows(json['priceTiers'] ?? json['price_tiers']),
+      sellPacks: jsonRows(json['sellPacks'] ?? json['sell_packs']),
     );
   }
 
@@ -200,5 +227,22 @@ class Product {
         if (itemKind != null) 'itemKind': itemKind,
         'taxClass': taxClass,
         if (updatedAt != null) 'updatedAt': updatedAt,
+        // Only what is set: the server reads a null wholesale price as "clear it".
+        if (wholesalePrice != null) 'wholesalePrice': wholesalePrice,
+        if (priceTiers.isNotEmpty) 'priceTiers': priceTiers,
+        if (sellPacks.isNotEmpty) 'sellPacks': sellPacks,
       };
+
+  /// A list of JSON objects as it arrives: a list, or a JSON string of one.
+  static List<Map<String, dynamic>> jsonRows(dynamic raw) {
+    if (raw is String) {
+      try {
+        raw = jsonDecode(raw);
+      } catch (_) {
+        return const [];
+      }
+    }
+    if (raw is! List) return const [];
+    return [for (final r in raw) if (r is Map) Map<String, dynamic>.from(r)];
+  }
 }

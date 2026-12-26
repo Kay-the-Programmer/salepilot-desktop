@@ -224,6 +224,41 @@ class $ProductsTable extends Products
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _wholesalePriceMeta = const VerificationMeta(
+    'wholesalePrice',
+  );
+  @override
+  late final GeneratedColumn<double> wholesalePrice = GeneratedColumn<double>(
+    'wholesale_price',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _priceTiersJsonMeta = const VerificationMeta(
+    'priceTiersJson',
+  );
+  @override
+  late final GeneratedColumn<String> priceTiersJson = GeneratedColumn<String>(
+    'price_tiers_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _sellPacksJsonMeta = const VerificationMeta(
+    'sellPacksJson',
+  );
+  @override
+  late final GeneratedColumn<String> sellPacksJson = GeneratedColumn<String>(
+    'sell_packs_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -246,6 +281,9 @@ class $ProductsTable extends Products
     trackStock,
     taxClass,
     itemKind,
+    wholesalePrice,
+    priceTiersJson,
+    sellPacksJson,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -401,6 +439,33 @@ class $ProductsTable extends Products
         itemKind.isAcceptableOrUnknown(data['item_kind']!, _itemKindMeta),
       );
     }
+    if (data.containsKey('wholesale_price')) {
+      context.handle(
+        _wholesalePriceMeta,
+        wholesalePrice.isAcceptableOrUnknown(
+          data['wholesale_price']!,
+          _wholesalePriceMeta,
+        ),
+      );
+    }
+    if (data.containsKey('price_tiers_json')) {
+      context.handle(
+        _priceTiersJsonMeta,
+        priceTiersJson.isAcceptableOrUnknown(
+          data['price_tiers_json']!,
+          _priceTiersJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('sell_packs_json')) {
+      context.handle(
+        _sellPacksJsonMeta,
+        sellPacksJson.isAcceptableOrUnknown(
+          data['sell_packs_json']!,
+          _sellPacksJsonMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -490,6 +555,18 @@ class $ProductsTable extends Products
         DriftSqlType.string,
         data['${effectivePrefix}item_kind'],
       ),
+      wholesalePrice: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}wholesale_price'],
+      ),
+      priceTiersJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}price_tiers_json'],
+      )!,
+      sellPacksJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sell_packs_json'],
+      )!,
     );
   }
 
@@ -537,6 +614,12 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
   /// What the item is: 'stock', 'made_to_order', 'ingredient' or 'room'. Null
   /// until the next catalog pull from a server that says.
   final String? itemKind;
+
+  /// Wholesale selling: the wholesale price, quantity breaks and packs, held
+  /// so the till prices a wholesale basket offline exactly as the server will.
+  final double? wholesalePrice;
+  final String priceTiersJson;
+  final String sellPacksJson;
   const ProductRow({
     required this.id,
     required this.name,
@@ -558,6 +641,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     required this.trackStock,
     required this.taxClass,
     this.itemKind,
+    this.wholesalePrice,
+    required this.priceTiersJson,
+    required this.sellPacksJson,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -600,6 +686,11 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     if (!nullToAbsent || itemKind != null) {
       map['item_kind'] = Variable<String>(itemKind);
     }
+    if (!nullToAbsent || wholesalePrice != null) {
+      map['wholesale_price'] = Variable<double>(wholesalePrice);
+    }
+    map['price_tiers_json'] = Variable<String>(priceTiersJson);
+    map['sell_packs_json'] = Variable<String>(sellPacksJson);
     return map;
   }
 
@@ -643,6 +734,11 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       itemKind: itemKind == null && nullToAbsent
           ? const Value.absent()
           : Value(itemKind),
+      wholesalePrice: wholesalePrice == null && nullToAbsent
+          ? const Value.absent()
+          : Value(wholesalePrice),
+      priceTiersJson: Value(priceTiersJson),
+      sellPacksJson: Value(sellPacksJson),
     );
   }
 
@@ -672,6 +768,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       trackStock: serializer.fromJson<bool>(json['trackStock']),
       taxClass: serializer.fromJson<String>(json['taxClass']),
       itemKind: serializer.fromJson<String?>(json['itemKind']),
+      wholesalePrice: serializer.fromJson<double?>(json['wholesalePrice']),
+      priceTiersJson: serializer.fromJson<String>(json['priceTiersJson']),
+      sellPacksJson: serializer.fromJson<String>(json['sellPacksJson']),
     );
   }
   @override
@@ -698,6 +797,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       'trackStock': serializer.toJson<bool>(trackStock),
       'taxClass': serializer.toJson<String>(taxClass),
       'itemKind': serializer.toJson<String?>(itemKind),
+      'wholesalePrice': serializer.toJson<double?>(wholesalePrice),
+      'priceTiersJson': serializer.toJson<String>(priceTiersJson),
+      'sellPacksJson': serializer.toJson<String>(sellPacksJson),
     };
   }
 
@@ -722,6 +824,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     bool? trackStock,
     String? taxClass,
     Value<String?> itemKind = const Value.absent(),
+    Value<double?> wholesalePrice = const Value.absent(),
+    String? priceTiersJson,
+    String? sellPacksJson,
   }) => ProductRow(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -743,6 +848,11 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     trackStock: trackStock ?? this.trackStock,
     taxClass: taxClass ?? this.taxClass,
     itemKind: itemKind.present ? itemKind.value : this.itemKind,
+    wholesalePrice: wholesalePrice.present
+        ? wholesalePrice.value
+        : this.wholesalePrice,
+    priceTiersJson: priceTiersJson ?? this.priceTiersJson,
+    sellPacksJson: sellPacksJson ?? this.sellPacksJson,
   );
   ProductRow copyWithCompanion(ProductsCompanion data) {
     return ProductRow(
@@ -780,6 +890,15 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
           : this.trackStock,
       taxClass: data.taxClass.present ? data.taxClass.value : this.taxClass,
       itemKind: data.itemKind.present ? data.itemKind.value : this.itemKind,
+      wholesalePrice: data.wholesalePrice.present
+          ? data.wholesalePrice.value
+          : this.wholesalePrice,
+      priceTiersJson: data.priceTiersJson.present
+          ? data.priceTiersJson.value
+          : this.priceTiersJson,
+      sellPacksJson: data.sellPacksJson.present
+          ? data.sellPacksJson.value
+          : this.sellPacksJson,
     );
   }
 
@@ -805,13 +924,16 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
           ..write('updatedAt: $updatedAt, ')
           ..write('trackStock: $trackStock, ')
           ..write('taxClass: $taxClass, ')
-          ..write('itemKind: $itemKind')
+          ..write('itemKind: $itemKind, ')
+          ..write('wholesalePrice: $wholesalePrice, ')
+          ..write('priceTiersJson: $priceTiersJson, ')
+          ..write('sellPacksJson: $sellPacksJson')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     name,
     sku,
@@ -832,7 +954,10 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     trackStock,
     taxClass,
     itemKind,
-  );
+    wholesalePrice,
+    priceTiersJson,
+    sellPacksJson,
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -856,7 +981,10 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
           other.updatedAt == this.updatedAt &&
           other.trackStock == this.trackStock &&
           other.taxClass == this.taxClass &&
-          other.itemKind == this.itemKind);
+          other.itemKind == this.itemKind &&
+          other.wholesalePrice == this.wholesalePrice &&
+          other.priceTiersJson == this.priceTiersJson &&
+          other.sellPacksJson == this.sellPacksJson);
 }
 
 class ProductsCompanion extends UpdateCompanion<ProductRow> {
@@ -880,6 +1008,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
   final Value<bool> trackStock;
   final Value<String> taxClass;
   final Value<String?> itemKind;
+  final Value<double?> wholesalePrice;
+  final Value<String> priceTiersJson;
+  final Value<String> sellPacksJson;
   final Value<int> rowid;
   const ProductsCompanion({
     this.id = const Value.absent(),
@@ -902,6 +1033,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     this.trackStock = const Value.absent(),
     this.taxClass = const Value.absent(),
     this.itemKind = const Value.absent(),
+    this.wholesalePrice = const Value.absent(),
+    this.priceTiersJson = const Value.absent(),
+    this.sellPacksJson = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ProductsCompanion.insert({
@@ -925,6 +1059,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     this.trackStock = const Value.absent(),
     this.taxClass = const Value.absent(),
     this.itemKind = const Value.absent(),
+    this.wholesalePrice = const Value.absent(),
+    this.priceTiersJson = const Value.absent(),
+    this.sellPacksJson = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -952,6 +1089,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     Expression<bool>? trackStock,
     Expression<String>? taxClass,
     Expression<String>? itemKind,
+    Expression<double>? wholesalePrice,
+    Expression<String>? priceTiersJson,
+    Expression<String>? sellPacksJson,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -975,6 +1115,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
       if (trackStock != null) 'track_stock': trackStock,
       if (taxClass != null) 'tax_class': taxClass,
       if (itemKind != null) 'item_kind': itemKind,
+      if (wholesalePrice != null) 'wholesale_price': wholesalePrice,
+      if (priceTiersJson != null) 'price_tiers_json': priceTiersJson,
+      if (sellPacksJson != null) 'sell_packs_json': sellPacksJson,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1000,6 +1143,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     Value<bool>? trackStock,
     Value<String>? taxClass,
     Value<String?>? itemKind,
+    Value<double?>? wholesalePrice,
+    Value<String>? priceTiersJson,
+    Value<String>? sellPacksJson,
     Value<int>? rowid,
   }) {
     return ProductsCompanion(
@@ -1023,6 +1169,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
       trackStock: trackStock ?? this.trackStock,
       taxClass: taxClass ?? this.taxClass,
       itemKind: itemKind ?? this.itemKind,
+      wholesalePrice: wholesalePrice ?? this.wholesalePrice,
+      priceTiersJson: priceTiersJson ?? this.priceTiersJson,
+      sellPacksJson: sellPacksJson ?? this.sellPacksJson,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1090,6 +1239,15 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     if (itemKind.present) {
       map['item_kind'] = Variable<String>(itemKind.value);
     }
+    if (wholesalePrice.present) {
+      map['wholesale_price'] = Variable<double>(wholesalePrice.value);
+    }
+    if (priceTiersJson.present) {
+      map['price_tiers_json'] = Variable<String>(priceTiersJson.value);
+    }
+    if (sellPacksJson.present) {
+      map['sell_packs_json'] = Variable<String>(sellPacksJson.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1119,6 +1277,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
           ..write('trackStock: $trackStock, ')
           ..write('taxClass: $taxClass, ')
           ..write('itemKind: $itemKind, ')
+          ..write('wholesalePrice: $wholesalePrice, ')
+          ..write('priceTiersJson: $priceTiersJson, ')
+          ..write('sellPacksJson: $sellPacksJson, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1554,6 +1715,21 @@ class $CustomersTable extends Customers
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _isWholesaleMeta = const VerificationMeta(
+    'isWholesale',
+  );
+  @override
+  late final GeneratedColumn<bool> isWholesale = GeneratedColumn<bool>(
+    'is_wholesale',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_wholesale" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1562,6 +1738,7 @@ class $CustomersTable extends Customers
     phone,
     storeCredit,
     accountBalance,
+    isWholesale,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1618,6 +1795,15 @@ class $CustomersTable extends Customers
         ),
       );
     }
+    if (data.containsKey('is_wholesale')) {
+      context.handle(
+        _isWholesaleMeta,
+        isWholesale.isAcceptableOrUnknown(
+          data['is_wholesale']!,
+          _isWholesaleMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1651,6 +1837,10 @@ class $CustomersTable extends Customers
         DriftSqlType.double,
         data['${effectivePrefix}account_balance'],
       )!,
+      isWholesale: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_wholesale'],
+      )!,
     );
   }
 
@@ -1667,6 +1857,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
   final String? phone;
   final double storeCredit;
   final double accountBalance;
+  final bool isWholesale;
   const CustomerRow({
     required this.id,
     required this.name,
@@ -1674,6 +1865,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
     this.phone,
     required this.storeCredit,
     required this.accountBalance,
+    required this.isWholesale,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1688,6 +1880,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
     }
     map['store_credit'] = Variable<double>(storeCredit);
     map['account_balance'] = Variable<double>(accountBalance);
+    map['is_wholesale'] = Variable<bool>(isWholesale);
     return map;
   }
 
@@ -1703,6 +1896,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
           : Value(phone),
       storeCredit: Value(storeCredit),
       accountBalance: Value(accountBalance),
+      isWholesale: Value(isWholesale),
     );
   }
 
@@ -1718,6 +1912,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
       phone: serializer.fromJson<String?>(json['phone']),
       storeCredit: serializer.fromJson<double>(json['storeCredit']),
       accountBalance: serializer.fromJson<double>(json['accountBalance']),
+      isWholesale: serializer.fromJson<bool>(json['isWholesale']),
     );
   }
   @override
@@ -1730,6 +1925,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
       'phone': serializer.toJson<String?>(phone),
       'storeCredit': serializer.toJson<double>(storeCredit),
       'accountBalance': serializer.toJson<double>(accountBalance),
+      'isWholesale': serializer.toJson<bool>(isWholesale),
     };
   }
 
@@ -1740,6 +1936,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
     Value<String?> phone = const Value.absent(),
     double? storeCredit,
     double? accountBalance,
+    bool? isWholesale,
   }) => CustomerRow(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -1747,6 +1944,7 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
     phone: phone.present ? phone.value : this.phone,
     storeCredit: storeCredit ?? this.storeCredit,
     accountBalance: accountBalance ?? this.accountBalance,
+    isWholesale: isWholesale ?? this.isWholesale,
   );
   CustomerRow copyWithCompanion(CustomersCompanion data) {
     return CustomerRow(
@@ -1760,6 +1958,9 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
       accountBalance: data.accountBalance.present
           ? data.accountBalance.value
           : this.accountBalance,
+      isWholesale: data.isWholesale.present
+          ? data.isWholesale.value
+          : this.isWholesale,
     );
   }
 
@@ -1771,14 +1972,22 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
           ..write('email: $email, ')
           ..write('phone: $phone, ')
           ..write('storeCredit: $storeCredit, ')
-          ..write('accountBalance: $accountBalance')
+          ..write('accountBalance: $accountBalance, ')
+          ..write('isWholesale: $isWholesale')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, name, email, phone, storeCredit, accountBalance);
+  int get hashCode => Object.hash(
+    id,
+    name,
+    email,
+    phone,
+    storeCredit,
+    accountBalance,
+    isWholesale,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1788,7 +1997,8 @@ class CustomerRow extends DataClass implements Insertable<CustomerRow> {
           other.email == this.email &&
           other.phone == this.phone &&
           other.storeCredit == this.storeCredit &&
-          other.accountBalance == this.accountBalance);
+          other.accountBalance == this.accountBalance &&
+          other.isWholesale == this.isWholesale);
 }
 
 class CustomersCompanion extends UpdateCompanion<CustomerRow> {
@@ -1798,6 +2008,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
   final Value<String?> phone;
   final Value<double> storeCredit;
   final Value<double> accountBalance;
+  final Value<bool> isWholesale;
   final Value<int> rowid;
   const CustomersCompanion({
     this.id = const Value.absent(),
@@ -1806,6 +2017,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
     this.phone = const Value.absent(),
     this.storeCredit = const Value.absent(),
     this.accountBalance = const Value.absent(),
+    this.isWholesale = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   CustomersCompanion.insert({
@@ -1815,6 +2027,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
     this.phone = const Value.absent(),
     this.storeCredit = const Value.absent(),
     this.accountBalance = const Value.absent(),
+    this.isWholesale = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name);
@@ -1825,6 +2038,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
     Expression<String>? phone,
     Expression<double>? storeCredit,
     Expression<double>? accountBalance,
+    Expression<bool>? isWholesale,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1834,6 +2048,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
       if (phone != null) 'phone': phone,
       if (storeCredit != null) 'store_credit': storeCredit,
       if (accountBalance != null) 'account_balance': accountBalance,
+      if (isWholesale != null) 'is_wholesale': isWholesale,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1845,6 +2060,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
     Value<String?>? phone,
     Value<double>? storeCredit,
     Value<double>? accountBalance,
+    Value<bool>? isWholesale,
     Value<int>? rowid,
   }) {
     return CustomersCompanion(
@@ -1854,6 +2070,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
       phone: phone ?? this.phone,
       storeCredit: storeCredit ?? this.storeCredit,
       accountBalance: accountBalance ?? this.accountBalance,
+      isWholesale: isWholesale ?? this.isWholesale,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1879,6 +2096,9 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
     if (accountBalance.present) {
       map['account_balance'] = Variable<double>(accountBalance.value);
     }
+    if (isWholesale.present) {
+      map['is_wholesale'] = Variable<bool>(isWholesale.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1894,6 +2114,7 @@ class CustomersCompanion extends UpdateCompanion<CustomerRow> {
           ..write('phone: $phone, ')
           ..write('storeCredit: $storeCredit, ')
           ..write('accountBalance: $accountBalance, ')
+          ..write('isWholesale: $isWholesale, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5314,6 +5535,9 @@ typedef $$ProductsTableCreateCompanionBuilder =
       Value<bool> trackStock,
       Value<String> taxClass,
       Value<String?> itemKind,
+      Value<double?> wholesalePrice,
+      Value<String> priceTiersJson,
+      Value<String> sellPacksJson,
       Value<int> rowid,
     });
 typedef $$ProductsTableUpdateCompanionBuilder =
@@ -5338,6 +5562,9 @@ typedef $$ProductsTableUpdateCompanionBuilder =
       Value<bool> trackStock,
       Value<String> taxClass,
       Value<String?> itemKind,
+      Value<double?> wholesalePrice,
+      Value<String> priceTiersJson,
+      Value<String> sellPacksJson,
       Value<int> rowid,
     });
 
@@ -5447,6 +5674,21 @@ class $$ProductsTableFilterComposer
 
   ColumnFilters<String> get itemKind => $composableBuilder(
     column: $table.itemKind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get wholesalePrice => $composableBuilder(
+    column: $table.wholesalePrice,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get priceTiersJson => $composableBuilder(
+    column: $table.priceTiersJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sellPacksJson => $composableBuilder(
+    column: $table.sellPacksJson,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -5559,6 +5801,21 @@ class $$ProductsTableOrderingComposer
     column: $table.itemKind,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<double> get wholesalePrice => $composableBuilder(
+    column: $table.wholesalePrice,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get priceTiersJson => $composableBuilder(
+    column: $table.priceTiersJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sellPacksJson => $composableBuilder(
+    column: $table.sellPacksJson,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ProductsTableAnnotationComposer
@@ -5643,6 +5900,21 @@ class $$ProductsTableAnnotationComposer
 
   GeneratedColumn<String> get itemKind =>
       $composableBuilder(column: $table.itemKind, builder: (column) => column);
+
+  GeneratedColumn<double> get wholesalePrice => $composableBuilder(
+    column: $table.wholesalePrice,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get priceTiersJson => $composableBuilder(
+    column: $table.priceTiersJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get sellPacksJson => $composableBuilder(
+    column: $table.sellPacksJson,
+    builder: (column) => column,
+  );
 }
 
 class $$ProductsTableTableManager
@@ -5696,6 +5968,9 @@ class $$ProductsTableTableManager
                 Value<bool> trackStock = const Value.absent(),
                 Value<String> taxClass = const Value.absent(),
                 Value<String?> itemKind = const Value.absent(),
+                Value<double?> wholesalePrice = const Value.absent(),
+                Value<String> priceTiersJson = const Value.absent(),
+                Value<String> sellPacksJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ProductsCompanion(
                 id: id,
@@ -5718,6 +5993,9 @@ class $$ProductsTableTableManager
                 trackStock: trackStock,
                 taxClass: taxClass,
                 itemKind: itemKind,
+                wholesalePrice: wholesalePrice,
+                priceTiersJson: priceTiersJson,
+                sellPacksJson: sellPacksJson,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5742,6 +6020,9 @@ class $$ProductsTableTableManager
                 Value<bool> trackStock = const Value.absent(),
                 Value<String> taxClass = const Value.absent(),
                 Value<String?> itemKind = const Value.absent(),
+                Value<double?> wholesalePrice = const Value.absent(),
+                Value<String> priceTiersJson = const Value.absent(),
+                Value<String> sellPacksJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ProductsCompanion.insert(
                 id: id,
@@ -5764,6 +6045,9 @@ class $$ProductsTableTableManager
                 trackStock: trackStock,
                 taxClass: taxClass,
                 itemKind: itemKind,
+                wholesalePrice: wholesalePrice,
+                priceTiersJson: priceTiersJson,
+                sellPacksJson: sellPacksJson,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -5996,6 +6280,7 @@ typedef $$CustomersTableCreateCompanionBuilder =
       Value<String?> phone,
       Value<double> storeCredit,
       Value<double> accountBalance,
+      Value<bool> isWholesale,
       Value<int> rowid,
     });
 typedef $$CustomersTableUpdateCompanionBuilder =
@@ -6006,6 +6291,7 @@ typedef $$CustomersTableUpdateCompanionBuilder =
       Value<String?> phone,
       Value<double> storeCredit,
       Value<double> accountBalance,
+      Value<bool> isWholesale,
       Value<int> rowid,
     });
 
@@ -6045,6 +6331,11 @@ class $$CustomersTableFilterComposer
 
   ColumnFilters<double> get accountBalance => $composableBuilder(
     column: $table.accountBalance,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isWholesale => $composableBuilder(
+    column: $table.isWholesale,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -6087,6 +6378,11 @@ class $$CustomersTableOrderingComposer
     column: $table.accountBalance,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get isWholesale => $composableBuilder(
+    column: $table.isWholesale,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$CustomersTableAnnotationComposer
@@ -6117,6 +6413,11 @@ class $$CustomersTableAnnotationComposer
 
   GeneratedColumn<double> get accountBalance => $composableBuilder(
     column: $table.accountBalance,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isWholesale => $composableBuilder(
+    column: $table.isWholesale,
     builder: (column) => column,
   );
 }
@@ -6158,6 +6459,7 @@ class $$CustomersTableTableManager
                 Value<String?> phone = const Value.absent(),
                 Value<double> storeCredit = const Value.absent(),
                 Value<double> accountBalance = const Value.absent(),
+                Value<bool> isWholesale = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CustomersCompanion(
                 id: id,
@@ -6166,6 +6468,7 @@ class $$CustomersTableTableManager
                 phone: phone,
                 storeCredit: storeCredit,
                 accountBalance: accountBalance,
+                isWholesale: isWholesale,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6176,6 +6479,7 @@ class $$CustomersTableTableManager
                 Value<String?> phone = const Value.absent(),
                 Value<double> storeCredit = const Value.absent(),
                 Value<double> accountBalance = const Value.absent(),
+                Value<bool> isWholesale = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CustomersCompanion.insert(
                 id: id,
@@ -6184,6 +6488,7 @@ class $$CustomersTableTableManager
                 phone: phone,
                 storeCredit: storeCredit,
                 accountBalance: accountBalance,
+                isWholesale: isWholesale,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

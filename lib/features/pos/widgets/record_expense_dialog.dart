@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../app_providers.dart';
 import '../../../core/theme.dart';
 import '../../../data/db/app_database.dart';
 import '../../../data/models/expense.dart';
 import '../../../data/models/store_settings.dart';
+import '../../../data/repositories/overrides_repository.dart';
 import '../../../shared/currency.dart';
+import 'manager_override_dialog.dart';
+import '../../../shared/app_ui.dart';
 
 /// Records money paid out of the till — transport, airtime, a delivery fee.
 ///
@@ -131,6 +135,32 @@ class _RecordExpenseDialogState extends ConsumerState<RecordExpenseDialog> {
       _error = null;
     });
     try {
+      // Money out answers to the shop's pay-out limit. Asked now, while a
+      // manager can be fetched: the expense is sent later, by the sync queue.
+      String? overrideId;
+      if (_paymentAccount!.subType != 'accounts_payable') {
+        final thresholds = await ref.read(overrideThresholdsProvider.future);
+        if (!thresholds.known) ref.invalidate(overrideThresholdsProvider);
+        if (thresholds.requires(OverrideAction.payOut, _amount!)) {
+          if (!mounted) return;
+          final granted = await showManagerOverrideDialog(
+            context,
+            action: OverrideAction.payOut,
+            amount: _amount!,
+            amountLabel: formatCurrency(_amount!, widget.settings),
+          );
+          if (granted == null) {
+            if (mounted) {
+              setState(() {
+                _busy = false;
+                _error = 'A manager has to approve this expense.';
+              });
+            }
+            return;
+          }
+          overrideId = granted.id;
+        }
+      }
       await ref.read(expensesRepositoryProvider).recordExpense(
             description: _descriptionCtrl.text.trim(),
             amount: _amount!,
@@ -140,6 +170,7 @@ class _RecordExpenseDialogState extends ConsumerState<RecordExpenseDialog> {
             category: _expenseAccount!.name,
             reference: _referenceCtrl.text.trim(),
             paymentMethod: _paymentMethod,
+            overrideId: overrideId,
           );
       // Best-effort immediate push; it stays queued if the till is offline.
       ref.read(syncEngineProvider).drain();
@@ -175,7 +206,6 @@ class _RecordExpenseDialogState extends ConsumerState<RecordExpenseDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             _header(scheme),
-            Divider(height: 1, color: scheme.outlineVariant),
             Flexible(
               child: _loading
                   ? const Padding(
@@ -186,7 +216,6 @@ class _RecordExpenseDialogState extends ConsumerState<RecordExpenseDialog> {
                       ? _noAccounts(scheme)
                       : _form(scheme),
             ),
-            Divider(height: 1, color: scheme.outlineVariant),
             _footer(scheme),
           ],
         ),
@@ -194,82 +223,21 @@ class _RecordExpenseDialogState extends ConsumerState<RecordExpenseDialog> {
     );
   }
 
-  Widget _header(ColorScheme scheme) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppTokens.s5, AppTokens.s4, AppTokens.s3, AppTokens.s4),
-      child: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: scheme.primary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-            ),
-            child: Icon(Icons.receipt_long_outlined, size: 19, color: scheme.primary),
-          ),
-          const SizedBox(width: AppTokens.s3),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Record expense',
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w800),
-                ),
-                Text(
-                  'Money paid out of the till',
-                  style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.close_rounded),
-            tooltip: 'Close',
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _header(ColorScheme scheme) =>
+      const DialogHeader(title: 'Record expense', subtitle: 'Money paid out of the till');
 
   /// A store whose chart of accounts hasn't been set up can't post an expense —
   /// say so plainly rather than failing on submit.
-  Widget _noAccounts(ColorScheme scheme) {
-    return Padding(
-      padding: const EdgeInsets.all(AppTokens.s6),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.account_balance_outlined, size: 36, color: scheme.outline),
-          const SizedBox(height: AppTokens.s3),
-          Text(
-            'No expense accounts yet',
-            style: Theme.of(context)
-                .textTheme
-                .titleSmall
-                ?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: AppTokens.s2),
-          Text(
-            'Expense categories are set up in the Accounting Hub on the web '
-            'app. Ask the store owner to add them, then reconnect this till.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13, height: 1.5),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _noAccounts(ColorScheme scheme) => const EmptyState(
+        icon: Symbols.account_balance_rounded,
+        title: 'No expense accounts yet',
+        message: 'The shop owner sets these up in Books on the SalePilot website. '
+            'They show here the next time this till is online.',
+      );
 
   Widget _form(ColorScheme scheme) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(AppTokens.s5),
+      padding: const EdgeInsets.fromLTRB(AppTokens.s6, AppTokens.s2, AppTokens.s6, AppTokens.s2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -278,7 +246,7 @@ class _RecordExpenseDialogState extends ConsumerState<RecordExpenseDialog> {
             autofocus: true,
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(
-              labelText: 'Description',
+              labelText: 'What was it for?',
               hintText: 'e.g. Taxi to the supplier',
             ),
             onChanged: (_) => setState(() {}),
@@ -308,7 +276,7 @@ class _RecordExpenseDialogState extends ConsumerState<RecordExpenseDialog> {
           ),
           const SizedBox(height: AppTokens.s4),
           _accountField(
-            label: 'Expense Account',
+            label: 'Type of expense',
             value: _expenseAccount,
             options: _accounts.expenseAccounts,
             onChanged: (a) => setState(() => _expenseAccount = a),
@@ -320,7 +288,7 @@ class _RecordExpenseDialogState extends ConsumerState<RecordExpenseDialog> {
           // petty cash shouldn't have to know the chart of accounts.
           DropdownButtonFormField<String>(
             initialValue: _tenderOptions.contains(_paymentMethod) ? _paymentMethod : null,
-            decoration: const InputDecoration(labelText: 'Paid by', isDense: true),
+            decoration: const InputDecoration(labelText: 'Paid by'),
             items: [
               for (final option in _tenderOptions)
                 DropdownMenuItem(value: option, child: Text(option)),
@@ -334,13 +302,13 @@ class _RecordExpenseDialogState extends ConsumerState<RecordExpenseDialog> {
           TextField(
             controller: _referenceCtrl,
             decoration: const InputDecoration(
-              labelText: 'Reference / Note',
-              hintText: 'e.g. receipt number (optional)',
+              labelText: 'Receipt number or note',
+              hintText: 'Optional',
             ),
           ),
           if (_error != null) ...[
             const SizedBox(height: AppTokens.s3),
-            Text(_error!, style: TextStyle(color: scheme.error, fontSize: 12.5)),
+            Text(_error!, style: TextStyle(color: scheme.error, fontSize: 13)),
           ],
           const SizedBox(height: AppTokens.s4),
           _recentExpenses(scheme),
@@ -370,7 +338,7 @@ class _RecordExpenseDialogState extends ConsumerState<RecordExpenseDialog> {
                 '${_date.year}-${_date.month.toString().padLeft(2, '0')}-${_date.day.toString().padLeft(2, '0')}',
               ),
             ),
-            Icon(Icons.calendar_today_outlined, size: 15, color: scheme.onSurfaceVariant),
+            Icon(Symbols.calendar_today_rounded, size: 15, color: scheme.onSurfaceVariant),
           ],
         ),
       ),
@@ -411,15 +379,7 @@ class _RecordExpenseDialogState extends ConsumerState<RecordExpenseDialog> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              'RECORDED ON THIS TILL',
-              style: TextStyle(
-                color: scheme.onSurfaceVariant,
-                fontSize: 10.5,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.6,
-              ),
-            ),
+            const SectionLabel('Recorded on this till'),
             const SizedBox(height: AppTokens.s2),
             for (final row in rows)
               Padding(
@@ -427,8 +387,8 @@ class _RecordExpenseDialogState extends ConsumerState<RecordExpenseDialog> {
                 child: Row(
                   children: [
                     Icon(
-                      row.synced == 1 ? Icons.cloud_done_outlined : Icons.cloud_queue,
-                      size: 14,
+                      row.synced == 1 ? Symbols.cloud_done_rounded : Symbols.cloud_rounded,
+                      size: 18,
                       color: row.synced == 1 ? scheme.outline : AppTokens.brandWarning,
                     ),
                     const SizedBox(width: 6),
@@ -437,12 +397,12 @@ class _RecordExpenseDialogState extends ConsumerState<RecordExpenseDialog> {
                         row.description,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12.5),
+                        style: const TextStyle(fontSize: 14),
                       ),
                     ),
                     Text(
                       formatCurrency(row.amount, widget.settings),
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                     ),
                   ],
                 ),
@@ -453,35 +413,16 @@ class _RecordExpenseDialogState extends ConsumerState<RecordExpenseDialog> {
     );
   }
 
-  Widget _footer(ColorScheme scheme) {
-    return Padding(
-      padding: const EdgeInsets.all(AppTokens.s4),
-      child: Row(
-        children: [
-          Expanded(
-            child: OutlinedButton(
-              onPressed: _busy ? null : () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
+  Widget _footer(ColorScheme scheme) => DialogFooter(
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
           ),
-          const SizedBox(width: AppTokens.s3),
-          Expanded(
-            flex: 2,
-            child: FilledButton.icon(
-              onPressed: _canSubmit ? _submit : null,
-              icon: _busy
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Icon(Icons.check_rounded, size: 18),
-              label: Text(_busy ? 'Saving…' : 'Save expense'),
-              style: AppTheme.actionButton(scheme),
-            ),
+          FilledButton(
+            onPressed: _canSubmit ? _submit : null,
+            child: _busy ? const BusyDot() : const Text('Save expense'),
           ),
         ],
-      ),
-    );
-  }
+      );
 }

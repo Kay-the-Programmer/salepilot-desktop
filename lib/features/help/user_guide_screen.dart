@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/responsive.dart';
 import '../../core/theme.dart';
 import 'guide_content.g.dart';
+import '../../shared/app_ui.dart';
 
 /// The user guide.
 ///
@@ -77,18 +79,12 @@ class _UserGuideScreenState extends State<UserGuideScreen> {
       backgroundColor: scheme.surface,
       appBar: AppBar(
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
+          icon: const Icon(Symbols.arrow_back_rounded),
           onPressed: () => Navigator.of(context).pop(),
           tooltip: 'Back',
         ),
         titleSpacing: 0,
-        title: const Row(
-          children: [
-            Icon(Icons.menu_book_outlined, size: 22),
-            SizedBox(width: AppTokens.s3),
-            Text('User guide'),
-          ],
-        ),
+        title: const Text('User guide'),
       ),
       body: Column(
         children: [
@@ -99,7 +95,6 @@ class _UserGuideScreenState extends State<UserGuideScreen> {
               _open = null;
             }),
           ),
-          const Divider(height: 1),
           Expanded(
             child: wide
                 ? Row(
@@ -112,7 +107,6 @@ class _UserGuideScreenState extends State<UserGuideScreen> {
                           onPick: _pickSection,
                         ),
                       ),
-                      const VerticalDivider(width: 1),
                       Expanded(child: _body(searching)),
                     ],
                   )
@@ -170,48 +164,32 @@ class _SearchBar extends StatelessWidget {
   final ValueChanged<String> onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(AppTokens.s3),
-      child: TextField(
-        controller: controller,
-        onChanged: onChanged,
-        textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          prefixIcon: const Icon(Icons.search),
-          hintText: 'Search the guide — try refund, printer, stock take',
-          suffixIcon: controller.text.isEmpty
-              ? null
-              : IconButton(
-                  icon: const Icon(Icons.close),
-                  tooltip: 'Clear',
-                  onPressed: () {
-                    controller.clear();
-                    onChanged('');
-                  },
-                ),
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(AppTokens.s4, 0, AppTokens.s4, AppTokens.s3),
+        child: AppSearchField(
+          controller: controller,
+          onChanged: onChanged,
+          hint: 'Search the guide: try refund, printer, stock take',
         ),
-      ),
-    );
-  }
+      );
 }
 
 /// Semantic icon key → icon. The web and Android apps keep their own maps.
 IconData _sectionIcon(String key) => switch (key) {
-      'start' => Icons.rocket_launch_outlined,
-      'till' => Icons.point_of_sale_outlined,
-      'stock' => Icons.inventory_2_outlined,
-      'customers' => Icons.people_outline,
-      'buying' => Icons.local_shipping_outlined,
-      'money' => Icons.account_balance_outlined,
-      'docs' => Icons.description_outlined,
-      'hospitality' => Icons.restaurant_menu_outlined,
-      'rooms' => Icons.hotel_outlined,
-      'shops' => Icons.domain_outlined,
-      'staff' => Icons.manage_accounts_outlined,
-      'settings' => Icons.settings_outlined,
-      'billing' => Icons.card_membership_outlined,
-      _ => Icons.help_outline,
+      'start' => Symbols.rocket_launch_rounded,
+      'till' => Symbols.point_of_sale_rounded,
+      'stock' => Symbols.inventory_2_rounded,
+      'customers' => Symbols.group_rounded,
+      'buying' => Symbols.local_shipping_rounded,
+      'money' => Symbols.account_balance_rounded,
+      'docs' => Symbols.description_rounded,
+      'hospitality' => Symbols.restaurant_menu_rounded,
+      'rooms' => Symbols.hotel_rounded,
+      'shops' => Symbols.domain_rounded,
+      'staff' => Symbols.manage_accounts_rounded,
+      'settings' => Symbols.settings_rounded,
+      'billing' => Symbols.card_membership_rounded,
+      _ => Symbols.help_rounded,
     };
 
 class _ChapterList extends StatelessWidget {
@@ -222,38 +200,18 @@ class _ChapterList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return ListView.builder(
       padding: const EdgeInsets.symmetric(vertical: AppTokens.s2, horizontal: AppTokens.s2),
       itemCount: kGuideSections.length,
       itemBuilder: (context, i) {
         final section = kGuideSections[i];
         final on = i == active;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 2),
-          child: Material(
-            color: on ? scheme.primaryContainer : Colors.transparent,
-            borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-            child: ListTile(
-              dense: true,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-              ),
-              leading: Icon(
-                _sectionIcon(section.icon),
-                size: 20,
-                color: on ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
-              ),
-              title: Text(
-                section.title,
-                style: TextStyle(
-                  fontWeight: on ? FontWeight.w700 : FontWeight.w500,
-                  color: on ? scheme.onPrimaryContainer : scheme.onSurface,
-                ),
-              ),
-              onTap: () => onPick(i),
-            ),
-          ),
+        return ListTile(
+          selected: on,
+          shape: const StadiumBorder(),
+          leading: Icon(_sectionIcon(section.icon), fill: on ? 1 : 0),
+          title: Text(section.title),
+          onTap: () => onPick(i),
         );
       },
     );
@@ -309,7 +267,7 @@ class _Header extends StatelessWidget {
             style: Theme.of(context)
                 .textTheme
                 .titleLarge
-                ?.copyWith(fontWeight: FontWeight.w800),
+                ?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 2),
           Text(summary, style: TextStyle(color: scheme.onSurfaceVariant, height: 1.5)),
@@ -323,39 +281,11 @@ class _NoResults extends StatelessWidget {
   const _NoResults();
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Padding(
-          padding: const EdgeInsets.all(AppTokens.s6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.search_off, size: 48, color: scheme.onSurfaceVariant),
-              const SizedBox(height: AppTokens.s3),
-              Text(
-                'Nothing matches that',
-                textAlign: TextAlign.center,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: AppTokens.s2),
-              Text(
-                'Try fewer words, or a word you would see on the screen — '
-                'refund, printer, locked, margin.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: scheme.onSurfaceVariant, height: 1.5),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const EmptyState(
+        icon: Symbols.search_off_rounded,
+        title: 'Nothing matches that',
+        message: 'Try fewer words, or a word you would see on the screen: refund, printer, locked, margin.',
+      );
 }
 
 /* ----------------------------------------------------------------- articles */
@@ -427,17 +357,15 @@ class _ArticleCard extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           color: scheme.surfaceContainerLowest,
-          border: Border.all(
-            color: open ? scheme.primary.withValues(alpha: 0.45) : scheme.outlineVariant,
-          ),
-          borderRadius: BorderRadius.circular(AppTokens.radius2xl),
+          border: Border.all(color: scheme.outlineVariant),
+          borderRadius: BorderRadius.circular(AppTokens.radiusLg),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             InkWell(
               onTap: onToggle,
-              borderRadius: BorderRadius.circular(AppTokens.radius2xl),
+              borderRadius: BorderRadius.circular(AppTokens.radiusLg),
               child: Padding(
                 padding: const EdgeInsets.all(AppTokens.s4),
                 child: Row(
@@ -448,11 +376,10 @@ class _ArticleCard extends StatelessWidget {
                         children: [
                           if (crumb != null) ...[
                             Text(
-                              crumb!.toUpperCase(),
+                              crumb!,
                               style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.6,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
                                 color: scheme.primary,
                               ),
                             ),
@@ -462,7 +389,7 @@ class _ArticleCard extends StatelessWidget {
                             article.title,
                             style: const TextStyle(
                               fontSize: 15,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w600,
                               height: 1.35,
                             ),
                           ),
@@ -480,7 +407,7 @@ class _ArticleCard extends StatelessWidget {
                     ),
                     const SizedBox(width: AppTokens.s3),
                     Icon(
-                      open ? Icons.expand_less : Icons.expand_more,
+                      open ? Symbols.expand_less_rounded : Symbols.expand_more_rounded,
                       color: scheme.onSurfaceVariant,
                     ),
                   ],
@@ -488,7 +415,6 @@ class _ArticleCard extends StatelessWidget {
               ),
             ),
             if (open) ...[
-              Divider(height: 1, color: scheme.outlineVariant),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   AppTokens.s4,
@@ -583,8 +509,8 @@ class _ListRow extends StatelessWidget {
               child: Text(
                 marker ?? '',
                 style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
                   color: scheme.primary,
                 ),
               ),
@@ -614,9 +540,9 @@ class _Callout extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final (icon, label, tone) = switch (type) {
-      'tip' => (Icons.lightbulb_outline, 'Tip', AppTokens.brandSuccess),
-      'warn' => (Icons.warning_amber_rounded, 'Careful', scheme.error),
-      _ => (Icons.info_outline, 'Good to know', scheme.primary),
+      'tip' => (Symbols.lightbulb_rounded, 'Tip', AppTokens.brandSuccess),
+      'warn' => (Symbols.warning_rounded, 'Careful', scheme.error),
+      _ => (Symbols.info_rounded, 'Good to know', scheme.primary),
     };
 
     return Padding(
@@ -625,8 +551,7 @@ class _Callout extends StatelessWidget {
         padding: const EdgeInsets.all(AppTokens.s3),
         decoration: BoxDecoration(
           color: tone.withValues(alpha: 0.08),
-          border: Border.all(color: tone.withValues(alpha: 0.26)),
-          borderRadius: BorderRadius.circular(AppTokens.radiusXl),
+          borderRadius: BorderRadius.circular(AppTokens.radiusMd),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -636,7 +561,7 @@ class _Callout extends StatelessWidget {
               child: Icon(icon, size: 18, color: tone),
             ),
             const SizedBox(width: AppTokens.s2),
-            Expanded(child: _Prose('**$label.** $text', size: 13)),
+            Expanded(child: _Prose('**$label.** $text', size: 14)),
           ],
         ),
       ),
@@ -650,7 +575,7 @@ class _Callout extends StatelessWidget {
 /// prose uses exactly one piece of formatting, and the bold runs are what name
 /// the buttons on screen, so they have to survive into the till.
 class _Prose extends StatelessWidget {
-  const _Prose(this.text, {this.size = 13.5});
+  const _Prose(this.text, {this.size = 14});
 
   final String text;
   final double size;
@@ -678,7 +603,7 @@ class _Prose extends StatelessWidget {
       }
       spans.add(TextSpan(
         text: match.group(1),
-        style: base.copyWith(fontWeight: FontWeight.w800),
+        style: base.copyWith(fontWeight: FontWeight.w700),
       ));
       index = match.end;
     }

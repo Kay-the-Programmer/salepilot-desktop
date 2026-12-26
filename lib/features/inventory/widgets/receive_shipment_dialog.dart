@@ -1,21 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../app_providers.dart';
 import '../../../core/theme.dart';
 import '../../../data/models/product.dart';
 import '../../../data/models/store_settings.dart';
 import '../../../shared/currency.dart';
+import '../../../shared/app_ui.dart';
 
 /// Receive an inbound shipment — typically multiple cartons of the same SKU.
 ///
 /// Wraps a stock adjustment with a familiar "case quantity" mental model:
 /// instead of asking the cashier to compute `cartons × units`, they enter
-/// both and we do the math. Submitting calls the regular offline-first
-/// `adjustStock(reason: 'Restock')` pipeline:
+/// both and we do the math. Submitting calls the offline-first
+/// `receiveShipment` pipeline:
 ///   - local stock updated immediately
-///   - PATCH queued with absolute new value (idempotent retry)
+///   - PATCH queued with the amount that arrived (its key makes a retry safe)
 ///   - audit log entry recorded
 class ReceiveShipmentDialog extends ConsumerStatefulWidget {
   const ReceiveShipmentDialog({
@@ -151,9 +153,6 @@ class _ReceiveShipmentDialogState
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Dialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTokens.radius2xl),
-      ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
         child: Column(
@@ -161,28 +160,24 @@ class _ReceiveShipmentDialogState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _header(scheme),
-            const Divider(height: 1),
-            Padding(
+            // Scrolls on a short window, so Receive stays in reach.
+            Flexible(
+              child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(
-                AppTokens.s5, AppTokens.s5, AppTokens.s5, AppTokens.s4,
+                AppTokens.s6, AppTokens.s2, AppTokens.s6, AppTokens.s2,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _currentStockCard(scheme),
-                  const SizedBox(height: AppTokens.s4),
-                  _sectionLabel('QUANTITY', scheme),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Stock will increase by cartons × units per carton.',
-                    style: TextStyle(
-                      color: scheme.onSurfaceVariant,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                    ),
+                  StockNow(
+                    sku: widget.product.sku,
+                    quantity: '${_fmt(widget.product.stock)}${widget.product.isWeighed ? ' kg' : ''}',
+                    empty: widget.product.stock <= 0,
                   ),
-                  const SizedBox(height: AppTokens.s3),
+                  const SizedBox(height: AppTokens.s4),
+                  const SectionLabel('How much arrived'),
+                  const SizedBox(height: AppTokens.s2),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -198,7 +193,7 @@ class _ReceiveShipmentDialogState
                       Padding(
                         padding: const EdgeInsets.only(top: 28),
                         child: Icon(
-                          Icons.close_rounded,
+                          Symbols.close_rounded,
                           size: 16,
                           color: scheme.onSurfaceVariant,
                         ),
@@ -216,7 +211,7 @@ class _ReceiveShipmentDialogState
                       Padding(
                         padding: const EdgeInsets.only(top: 28),
                         child: Icon(
-                          Icons.drag_handle_rounded,
+                          Symbols.drag_handle_rounded,
                           size: 16,
                           color: scheme.onSurfaceVariant,
                         ),
@@ -225,14 +220,14 @@ class _ReceiveShipmentDialogState
                       Expanded(
                         child: _resultField(
                           scheme,
-                          label: 'Total stock added',
+                          label: 'Total added',
                           value: _totalUnits > 0 ? _fmt(_totalUnits) : '—',
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: AppTokens.s4),
-                  _sectionLabel('COST (OPTIONAL)', scheme),
+                  const SectionLabel('What it cost (optional)'),
                   const SizedBox(height: AppTokens.s2),
                   Row(
                     children: [
@@ -249,7 +244,7 @@ class _ReceiveShipmentDialogState
                       Expanded(
                         child: _resultField(
                           scheme,
-                          label: 'Effective cost / unit',
+                          label: 'Cost of one',
                           value: _unitCost > 0
                               ? formatCurrency(_unitCost, widget.settings)
                               : '—',
@@ -258,21 +253,25 @@ class _ReceiveShipmentDialogState
                     ],
                   ),
                   const SizedBox(height: AppTokens.s4),
-                  _sectionLabel('NOTE', scheme),
+                  const SectionLabel('Note (optional)'),
                   const SizedBox(height: AppTokens.s2),
                   TextField(
                     controller: _noteCtrl,
                     maxLines: 2,
                     minLines: 1,
                     decoration: const InputDecoration(
-                      hintText: 'PO number, supplier, etc. (optional)',
+                      hintText: 'Order number, supplier',
                     ),
                   ),
                   if (_totalUnits > 0) ...[
                     const SizedBox(height: AppTokens.s4),
-                    _summaryCard(scheme),
+                    ResultNote(
+                      'Stock will go from ${_fmt(widget.product.stock)} to ${_fmt(_newStock)} (+${_fmt(_totalUnits)})',
+                      positive: true,
+                    ),
                   ],
                 ],
+              ),
               ),
             ),
             _footer(scheme),
@@ -282,135 +281,15 @@ class _ReceiveShipmentDialogState
     );
   }
 
-  Widget _header(ColorScheme scheme) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppTokens.s5, AppTokens.s5, AppTokens.s3, AppTokens.s4,
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppTokens.brandSuccess.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-            ),
-            child: const Icon(
-              Icons.inbox_outlined,
-              size: 20,
-              color: AppTokens.brandSuccess,
-            ),
-          ),
-          const SizedBox(width: AppTokens.s3),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'RECEIVE STOCK',
-                  style: TextStyle(
-                    color: scheme.onSurfaceVariant,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  widget.product.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.close_rounded, size: 20),
-            onPressed: _busy ? null : () => Navigator.of(context).pop(),
-            tooltip: 'Cancel',
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _sectionLabel(String text, ColorScheme scheme) => Text(
-        text,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.8,
-          color: scheme.onSurfaceVariant,
-        ),
+  Widget _header(ColorScheme scheme) => DialogHeader(
+        title: 'Receive stock',
+        subtitle: widget.product.name,
+        onClose: _busy ? () {} : null,
       );
 
-  Widget _currentStockCard(ColorScheme scheme) {
-    final p = widget.product;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'SKU: ${p.sku}',
-                  style: TextStyle(
-                    color: scheme.onSurfaceVariant,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Current stock',
-                  style: TextStyle(
-                    color: scheme.onSurface,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Text(
-            _fmt(p.stock),
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: p.stock > 0 ? scheme.onSurface : scheme.error,
-              letterSpacing: -0.5,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          if (p.isWeighed) ...[
-            const SizedBox(width: 4),
-            Text(
-              'kg',
-              style: TextStyle(
-                fontSize: 12,
-                color: scheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
+
+
+
 
   Widget _numberField({
     required String label,
@@ -426,7 +305,7 @@ class _ReceiveShipmentDialogState
         Text(
           label,
           style: const TextStyle(
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: FontWeight.w600,
             letterSpacing: -0.1,
           ),
@@ -443,7 +322,7 @@ class _ReceiveShipmentDialogState
           textAlign: TextAlign.center,
           style: const TextStyle(
             fontSize: 17,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w600,
             fontFeatures: [FontFeature.tabularFigures()],
           ),
           decoration: InputDecoration(
@@ -473,25 +352,24 @@ class _ReceiveShipmentDialogState
         Text(
           label,
           style: const TextStyle(
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: FontWeight.w600,
             letterSpacing: -0.1,
           ),
         ),
         const SizedBox(height: 4),
         Container(
-          height: 44,
+          height: 48,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: scheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-            border: Border.all(color: scheme.outlineVariant),
           ),
           child: Text(
             value,
             style: TextStyle(
               fontSize: 17,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               letterSpacing: -0.3,
               color: value == '—' ? scheme.onSurfaceVariant : scheme.onSurface,
               fontFeatures: const [FontFeature.tabularFigures()],
@@ -502,124 +380,21 @@ class _ReceiveShipmentDialogState
     );
   }
 
-  Widget _summaryCard(ColorScheme scheme) {
-    return Container(
-      padding: const EdgeInsets.all(AppTokens.s4),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            AppTokens.brandSuccess.withValues(alpha: 0.1),
-            AppTokens.brandSuccess.withValues(alpha: 0.02),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        border: Border.all(
-          color: AppTokens.brandSuccess.withValues(alpha: 0.25),
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.add_circle_outline_rounded,
-            size: 18,
-            color: AppTokens.brandSuccess,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'NEW STOCK',
-                  style: TextStyle(
-                    color: AppTokens.brandSuccess,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${_fmt(widget.product.stock)} → ${_fmt(_newStock)} (+${_fmt(_totalUnits)})',
-                  style: TextStyle(
-                    color: scheme.onSurface,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+
 
   Widget _footer(ColorScheme scheme) {
-    return Container(
-      padding: const EdgeInsets.all(AppTokens.s4),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        border: Border(top: BorderSide(color: scheme.outlineVariant)),
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(AppTokens.radius2xl),
-          bottomRight: Radius.circular(AppTokens.radius2xl),
+    return DialogFooter(
+      note: DialogFooter.offlineNote,
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
         ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Row(
-              children: [
-                Icon(
-                  Icons.cloud_sync_outlined,
-                  size: 14,
-                  color: scheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    'Saves locally, syncs when online',
-                    style: TextStyle(
-                      color: scheme.onSurfaceVariant,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          OutlinedButton(
-            onPressed: _busy ? null : () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          const SizedBox(width: AppTokens.s2),
-          FilledButton.icon(
-            icon: _busy
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Icons.check_rounded, size: 16),
-            label: const Text('Receive stock'),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppTokens.brandSuccess,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: _canSubmit ? _submit : null,
-          ),
-        ],
-      ),
+        FilledButton(
+          onPressed: _canSubmit ? _submit : null,
+          child: _busy ? const BusyDot() : const Text('Receive stock'),
+        ),
+      ],
     );
   }
 }

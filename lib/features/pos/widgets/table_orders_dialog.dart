@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../app_providers.dart';
 import '../../../core/theme.dart';
@@ -8,6 +9,7 @@ import '../../../data/models/customer_order.dart';
 import '../../../data/models/store_settings.dart';
 import '../../../shared/currency.dart';
 import '../../../shared/tap_guard.dart';
+import '../../../shared/app_ui.dart';
 
 /// Orders customers sent in from their own phones, waiting for the till.
 ///
@@ -73,7 +75,7 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = 'No connection — table orders are shared between tills, so they need one.';
+        _error = 'Table orders are shared between tills, so they need the internet.';
         _loading = false;
       });
     }
@@ -109,7 +111,7 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
     } on ApiException catch (e) {
       _say(e.message);
     } catch (_) {
-      _say('No connection — the order was not declined.');
+      _say('No internet. The order was not declined.');
     } finally {
       if (mounted) setState(() => _busyId = null);
     }
@@ -126,7 +128,7 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
     } on ApiException catch (e) {
       _say(e.message);
     } catch (_) {
-      _say('No connection — the order was not handed back.');
+      _say('No internet. The order was not handed back.');
     } finally {
       if (mounted) setState(() => _busyId = null);
     }
@@ -134,7 +136,6 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final orders = _orders ?? const <CustomerOrder>[];
     final waiting = orders.where((o) => o.isPending).length;
 
@@ -151,28 +152,22 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
           IconButton(
             tooltip: 'Refresh',
             onPressed: _loading ? null : _load,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Symbols.refresh_rounded),
           ),
         ],
       ),
       content: SizedBox(
         width: 560,
-        height: 520,
+        height: 440,
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
                 ? _offline(context)
                 : orders.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(AppTokens.s6),
-                          child: Text(
-                            'Nothing waiting. Orders customers send in by scanning the '
-                            'code on their table turn up here.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: scheme.onSurfaceVariant),
-                          ),
-                        ),
+                    ? const EmptyState(
+                        icon: Symbols.qr_code_rounded,
+                        title: 'Nothing waiting',
+                        message: 'Orders customers send by scanning the code on their table show here.',
                       )
                     : ListView.separated(
                         itemCount: orders.length,
@@ -186,34 +181,12 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
     );
   }
 
-  Widget _offline(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppTokens.s6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.cloud_off, size: 40, color: scheme.onSurfaceVariant),
-            const SizedBox(height: AppTokens.s3),
-            Text(
-              _error!,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: AppTokens.s2),
-            Text(
-              'You can still ring up and take payment for a sale right now.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
-            ),
-            const SizedBox(height: AppTokens.s4),
-            OutlinedButton(onPressed: _load, child: const Text('Try again')),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _offline(BuildContext context) => EmptyState(
+        icon: Symbols.cloud_off_rounded,
+        title: 'Could not load this',
+        message: '${_error!} You can still ring up and take payment for a sale right now.',
+        action: OutlinedButton(onPressed: _load, child: const Text('Try again')),
+      );
 
   Widget _card(BuildContext context, CustomerOrder order) {
     final scheme = Theme.of(context).colorScheme;
@@ -222,7 +195,7 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
 
     return Container(
       decoration: BoxDecoration(
-        color: taken ? scheme.surfaceContainerHighest : scheme.surfaceContainerLowest,
+        color: taken ? scheme.surfaceContainerLow : scheme.surfaceContainerLowest,
         border: Border.all(color: scheme.outlineVariant),
         borderRadius: BorderRadius.circular(AppTokens.radiusLg),
       ),
@@ -238,7 +211,7 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
                   children: [
                     Text(
                       order.tableLabel,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                     ),
                     Text(
                       [
@@ -247,14 +220,14 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
                         _age(order.placedAt),
                         if (taken) 'taken${order.isOnBill ? ' · on the bill' : ''}',
                       ].where((s) => s.isNotEmpty).join(' · '),
-                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                      style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
                     ),
                   ],
                 ),
               ),
               Text(
                 formatCurrency(order.estimatedTotal, widget.settings),
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
             ],
           ),
@@ -268,20 +241,20 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
                     width: 34,
                     child: Text(
                       '${_qty(line.quantity)}×',
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                     ),
                   ),
                   Expanded(
                     child: Text(
                       line.note == null || line.note!.isEmpty
                           ? line.name
-                          : '${line.name} — ${line.note}',
-                      style: const TextStyle(fontSize: 13),
+                          : '${line.name} (${line.note})',
+                      style: const TextStyle(fontSize: 14),
                     ),
                   ),
                   Text(
                     formatCurrency(line.lineTotal, widget.settings),
-                    style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+                    style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
                   ),
                 ],
               ),
@@ -290,25 +263,14 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
             const SizedBox(height: 4),
             Text(
               '“${order.note}”',
-              style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: scheme.onSurfaceVariant),
+              style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: scheme.onSurfaceVariant),
             ),
           ],
           if ((order.offerLabel ?? '').isNotEmpty) ...[
             const SizedBox(height: AppTokens.s2),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: scheme.secondary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-              ),
-              child: Text(
-                '${order.offerLabel} — ${formatCurrency(order.offerDiscount, widget.settings)} off',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: scheme.secondary,
-                ),
-              ),
+            StatusChip(
+              '${order.offerLabel}, ${formatCurrency(order.offerDiscount, widget.settings)} off',
+              icon: Symbols.redeem_rounded,
             ),
           ],
           const SizedBox(height: AppTokens.s2),
@@ -317,7 +279,7 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
               if (busy)
                 const Padding(
                   padding: EdgeInsets.only(right: AppTokens.s2),
-                  child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                  child: BusyDot(),
                 ),
               const Spacer(),
               if (order.isPending) ...[
@@ -341,7 +303,7 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
               else
                 Text(
                   'On ${order.tableLabel}’s bill',
-                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                  style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
                 ),
             ],
           ),
@@ -413,7 +375,7 @@ class _DeclineDialogState extends State<_DeclineDialog> {
             Text(
               'The customer sees this on their phone, so say what happened.',
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 14,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),

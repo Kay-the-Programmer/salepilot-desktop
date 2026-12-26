@@ -8,9 +8,13 @@ import '../models/category.dart';
 const _uuid = Uuid();
 
 class CategoriesRepository {
-  CategoriesRepository({required this.api, required this.db});
+  CategoriesRepository({required this.api, required this.db, this.viewer});
   final ApiClient api;
   final AppDatabase db;
+
+  /// Who is signed in, as user and role. Without it nothing is remembered about
+  /// versions and every pull downloads the list.
+  final String? Function()? viewer;
 
   Stream<List<Category>> watchAll() => db.watchCategories().map(
         (rows) => rows
@@ -32,20 +36,26 @@ class CategoriesRepository {
   }
 
   /// Concurrent callers share one request (see ProductsRepository.pullFromServer).
-  Future<int> pullFromServer() {
+  Future<void> pullFromServer() {
     return _inFlight ??= _pull().whenComplete(() => _inFlight = null);
   }
 
-  Future<int>? _inFlight;
+  Future<void>? _inFlight;
 
-  Future<int> _pull() async {
-    final res = await api.get('/categories');
+  Future<void> _pull() async {
+    final asking = viewer?.call();
+    final answer = await api.getIfChanged(
+      '/categories',
+      version: await db.savedVersion('categories', asking),
+    );
+    if (answer.unchanged) return;
+    final res = answer.data;
     final list = res is List
         ? res
         : (res is Map && res['data'] is List)
             ? res['data'] as List
-            : const [];
-    final rows = list.map((j) {
+            : null;
+    final rows = (list ?? const []).map((j) {
       final c = Category.fromJson(Map<String, dynamic>.from(j as Map));
       return CategoriesCompanion.insert(
         id: c.id,
@@ -57,8 +67,12 @@ class CategoriesRepository {
         isHidden: Value(c.isHidden),
       );
     }).toList();
-    await db.upsertCategories(rows);
-    return rows.length;
+    await db.transaction(() async {
+      await db.upsertCategories(rows);
+      // An answer that was not understood must not be remembered as the list.
+      await db.saveVersion('categories',
+          viewer: asking, version: list == null ? null : answer.version);
+    });
   }
 
   /// Create a new category. Online: server creates + we upsert the returned

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
@@ -47,6 +48,12 @@ class Products extends Table {
   /// until the next catalog pull from a server that says.
   TextColumn get itemKind => text().nullable()();
 
+  /// Wholesale selling: the wholesale price, quantity breaks and packs, held
+  /// so the till prices a wholesale basket offline exactly as the server will.
+  RealColumn get wholesalePrice => real().nullable()();
+  TextColumn get priceTiersJson => text().withDefault(const Constant('[]'))();
+  TextColumn get sellPacksJson => text().withDefault(const Constant('[]'))();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -74,6 +81,7 @@ class Customers extends Table {
   TextColumn get phone => text().nullable()();
   RealColumn get storeCredit => real().withDefault(const Constant(0))();
   RealColumn get accountBalance => real().withDefault(const Constant(0))();
+  BoolColumn get isWholesale => boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -201,7 +209,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -238,6 +246,14 @@ class AppDatabase extends _$AppDatabase {
         // Ingredients: kitchen stock the till must not offer for sale.
         await m.addColumn(products, products.itemKind);
       }
+      if (from < 8) {
+        // Wholesale selling. Empty until the next catalog pull, so a retail
+        // shop's till prices exactly as it did.
+        await m.addColumn(products, products.wholesalePrice);
+        await m.addColumn(products, products.priceTiersJson);
+        await m.addColumn(products, products.sellPacksJson);
+        await m.addColumn(customers, customers.isWholesale);
+      }
     },
     beforeOpen: (details) async {
       // Durability for a till that can lose power mid-sale: WAL keeps the
@@ -247,6 +263,18 @@ class AppDatabase extends _$AppDatabase {
       await customStatement('PRAGMA journal_mode = WAL');
       await customStatement('PRAGMA synchronous = FULL');
       await customStatement('PRAGMA foreign_keys = ON');
+      // Any change to a list's rows drops the version saved with them, so no
+      // write, present or future, can leave a version vouching for rows the
+      // server never sent. A pull saves its version after its rows.
+      for (final list in const ['products', 'customers', 'categories']) {
+        for (final event in const ['INSERT', 'UPDATE', 'DELETE']) {
+          await customStatement(
+            'CREATE TRIGGER IF NOT EXISTS ${list}_${event.toLowerCase()}_drops_version '
+            'AFTER $event ON $list BEGIN '
+            "DELETE FROM settings_kv WHERE key = '${_versionKey(list)}'; END",
+          );
+        }
+      }
     },
   );
 
@@ -293,6 +321,15 @@ class AppDatabase extends _$AppDatabase {
     await batch((b) {
       b.insertAllOnConflictUpdate(products, rows);
     });
+  }
+
+  /// How many saved products came from the server.
+  Future<int> serverProductCount() async {
+    final count = countAll();
+    final query = selectOnly(products)
+      ..addColumns([count])
+      ..where(products.id.like('local-%').not());
+    return (await query.getSingle()).read(count) ?? 0;
   }
 
   Future<void> clearProducts() => delete(products).go();
@@ -355,6 +392,41 @@ class AppDatabase extends _$AppDatabase {
   Future<void> setSetting(String key, String value) async {
     await into(settingsKv).insertOnConflictUpdate(
       SettingsKvCompanion.insert(key: key, value: value),
+    );
+  }
+
+  // ---- List versions ----
+  static String _versionKey(String list) => 'list_version:$list';
+
+  /// Which version of [list] the saved rows are, as the server named it, or
+  /// null when they cannot be vouched for. [viewer] is who is asking (user and
+  /// role): the server answers people differently, so one person's copy says
+  /// nothing about another's. The shop needs no mention; the file is the shop.
+  Future<String?> savedVersion(String list, String? viewer) async {
+    if (viewer == null) return null;
+    final raw = await getSetting(_versionKey(list));
+    if (raw == null) return null;
+    try {
+      final saved = jsonDecode(raw) as Map<String, dynamic>;
+      // An update that adds a column needs the rows downloaded again to fill it.
+      if (saved['viewer'] != viewer || saved['schema'] != schemaVersion) return null;
+      return saved['version'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Save the version of the rows just written. Call it after them and in the
+  /// same transaction. With no version, or nobody to file it under, the old one
+  /// is dropped and the list is downloaded in full next time.
+  Future<void> saveVersion(String list, {String? viewer, String? version}) async {
+    if (viewer == null || version == null) {
+      await (delete(settingsKv)..where((t) => t.key.equals(_versionKey(list)))).go();
+      return;
+    }
+    await setSetting(
+      _versionKey(list),
+      jsonEncode({'version': version, 'viewer': viewer, 'schema': schemaVersion}),
     );
   }
 

@@ -13,6 +13,21 @@ class ApiException implements Exception {
   String toString() => 'ApiException($statusCode): $message';
 }
 
+/// What [ApiClient.getIfChanged] came back with.
+class VersionedAnswer {
+  const VersionedAnswer({this.data, this.version, this.unchanged = false});
+
+  /// The answer itself. Null when [unchanged].
+  final dynamic data;
+
+  /// The server's name for this exact answer (its ETag), to send next time.
+  /// Null from a server that does not name them.
+  final String? version;
+
+  /// The copy already on this device is still what the server has.
+  final bool unchanged;
+}
+
 typedef TokenProvider = Future<String?> Function();
 typedef UnauthorizedHandler = Future<void> Function();
 /// Called when the server refuses this session because of the STORE's standing
@@ -80,6 +95,26 @@ class ApiClient {
     try {
       final res = await _dio.get(path, queryParameters: query);
       return res.data;
+    } on DioException catch (e) {
+      throw _wrap(e);
+    }
+  }
+
+  /// [get], unless the answer is still the one named [version], in which case
+  /// the server says so without reading or sending it again.
+  Future<VersionedAnswer> getIfChanged(String path, {String? version}) async {
+    try {
+      final res = await _dio.get(
+        path,
+        options: Options(
+          headers: version == null ? null : {'If-None-Match': version},
+          validateStatus: (status) =>
+              status != null &&
+              ((status >= 200 && status < 300) || (status == 304 && version != null)),
+        ),
+      );
+      if (res.statusCode == 304) return const VersionedAnswer(unchanged: true);
+      return VersionedAnswer(data: res.data, version: res.headers['etag']?.first);
     } on DioException catch (e) {
       throw _wrap(e);
     }

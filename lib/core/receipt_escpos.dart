@@ -40,6 +40,8 @@ Uint8List buildReceiptEscPos(
   }
   final phone = settings.phone;
   if (phone != null && phone.isNotEmpty) b.line(phone);
+  final tpin = settings.tpin;
+  if (tpin != null && tpin.isNotEmpty) b.line('TPIN: $tpin');
   b.align(EscPosAlign.left).feed(1).rule();
 
   // ── Sale identity ──
@@ -63,7 +65,10 @@ Uint8List buildReceiptEscPos(
       b.line(l);
     }
     b.columnsRow(
-      '  ${_qty(item.quantity)} x ${money(item.price)}',
+      // Packs: "3 × Carton (24) + 5 = 77 units", as the web receipt says it.
+      item.soldAs != null
+          ? '  ${item.soldAs} = ${_qty(item.quantity)} units'
+          : '  ${_qty(item.quantity)} x ${money(item.price)}',
       money(item.lineTotal),
     );
   }

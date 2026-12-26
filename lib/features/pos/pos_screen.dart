@@ -1,18 +1,19 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../app_providers.dart';
 import '../../data/api/api_client.dart';
 import '../../core/bill_escpos.dart';
+import '../../core/payment_methods.dart';
 import '../../core/tax/tax_engine.dart';
 import '../../core/receipt_printer.dart';
 import '../../core/app_prefs.dart';
-import '../../core/branding.dart';
 import '../../core/phone.dart';
+import '../../core/sale_date.dart';
 import '../../core/theme.dart';
 import '../../shared/currency.dart';
 import '../../data/models/category.dart';
@@ -24,16 +25,16 @@ import '../../data/models/sale.dart';
 import '../../data/models/store_settings.dart';
 import '../../data/repositories/overrides_repository.dart';
 import '../auth/auth_controller.dart';
-import '../help/user_guide_screen.dart';
-import '../dashboard/scorecard_screen.dart';
-import '../inventory/inventory_screen.dart';
 import '../notifications/notifications_bell.dart';
 import '../notifications/notifications_controller.dart';
 import 'barcode_matching.dart';
 import 'cart_controller.dart';
+import 'price_cart.dart';
 import 'pos_data_controller.dart';
 import 'widgets/barcode_listener.dart';
 import 'widgets/cart_sidebar.dart';
+import 'widgets/cash_drawer_dialog.dart';
+import '../../data/repositories/till_repository.dart';
 import 'widgets/diagnostics_dialog.dart';
 import 'widgets/exchange_dialog.dart';
 import 'widgets/held_sales_dialog.dart';
@@ -43,7 +44,8 @@ import 'widgets/product_grid.dart';
 import '../sales/sales_history_screen.dart';
 import 'widgets/record_expense_dialog.dart';
 import 'widgets/receipt_dialog.dart';
-import 'widgets/record_payment_dialog.dart';
+import 'widgets/due_date_dialog.dart';
+import '../customers/collect_screen.dart';
 import 'widgets/printer_settings_dialog.dart';
 import 'widgets/receipt_options_dialog.dart';
 import 'widgets/return_dialogs.dart';
@@ -52,7 +54,7 @@ import 'widgets/table_codes_dialog.dart';
 import 'widgets/table_orders_dialog.dart';
 import 'widgets/sync_status_pill.dart';
 import 'widgets/zra_status_pill.dart';
-import '../../shared/tap_guard.dart';
+import '../../shared/app_ui.dart';
 
 class PosScreen extends ConsumerStatefulWidget {
   const PosScreen({super.key});
@@ -62,6 +64,8 @@ class PosScreen extends ConsumerStatefulWidget {
 }
 
 class _PosScreenState extends ConsumerState<PosScreen> {
+  bool _offeredTill = false;
+
   final _searchCtrl = TextEditingController();
   // Focus of the search field, shared with the barcode listener so a scan
   // aimed at a focused search box still registers as a scan.
@@ -131,6 +135,14 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     final settings = data.settings ?? StoreSettings();
     final auth = ref.watch(authStateProvider);
 
+    // The start of the day: offer to open the till, once, as the web does.
+    if (!_offeredTill && data.settings != null) {
+      _offeredTill = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _withModal(() => CashDrawerDialog.offerAtStartOfDay(context, ref, settings));
+      });
+    }
+
     // Apply the store's tax configuration to the cart whenever settings
     // change. Both halves matter: the rate, and whether shelf prices already
     // contain the tax.
@@ -142,6 +154,14 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         ref
             .read(cartProvider.notifier)
             .setTaxConfig(ratePct: rate, pricesIncludeTax: inclusive);
+      }
+
+      // Wholesale prices follow the shop's switch and the catalogue they
+      // come from, as the web till's do.
+      final wholesale = next.settings?.wholesaleEnabled ?? false;
+      if (wholesale != (prev?.settings?.wholesaleEnabled ?? false) ||
+          !identical(prev?.products, next.products)) {
+        ref.read(cartProvider.notifier).setWholesale(enabled: wholesale, products: next.products);
       }
 
       // Keep the selected tender tied to the store's OWN list. Two cases:
@@ -216,21 +236,14 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         child: Scaffold(
           backgroundColor: scheme.surface,
           appBar: PreferredSize(
-            preferredSize: const Size.fromHeight(72),
+            preferredSize: const Size.fromHeight(tillBarHeight),
             child: _TopBar(
               settings: settings,
               userName: auth.session?.user.name ?? '',
               userEmail: auth.session?.user.email ?? '',
               userRole: auth.session?.user.role ?? '',
               canRecordExpenses: auth.session?.user.canRecordExpenses ?? false,
-              canViewInventory: auth.session?.user.canViewInventory ?? false,
               canPerformReturns: auth.session?.user.canPerformReturns ?? false,
-              // Their own till figures. Offered only to roles that have no
-              // other figures screen: an owner reads the shop's dashboard in
-              // the web app, and the scorecard endpoint grants an admin no
-              // cards anyway, so the item would open an empty page for them.
-              canSeeOwnFigures:
-                  !(auth.session?.user.canReadDashboard ?? true),
               // The spinner reflects any fetch in flight; only the very first
               // load (no cached data yet) blocks the catalog area itself.
               loading: data.loading || data.refreshing,
@@ -258,30 +271,27 @@ class _PosScreenState extends ConsumerState<PosScreen> {
               onRefresh: data.loading || data.refreshing
                   ? null
                   : () => ref.read(posDataProvider.notifier).refresh(),
+              tillOpen: ref.watch(tillOpenProvider).valueOrNull,
+              onCashDrawer: () => _withModal(() async {
+                await CashDrawerDialog.show(context, settings);
+                ref.invalidate(tillOpenProvider);
+              }),
+              onCollect: () => _recordPayment(settings),
+              onHistory: () => _withModal(() => SalesHistoryScreen.show(context)),
               onMenuSelect: (v) {
                 switch (v) {
+                  case 'drawer':
+                    _withModal(() async {
+                      await CashDrawerDialog.show(context, settings);
+                      ref.invalidate(tillOpenProvider);
+                    });
                   case 'logout':
                     ref.read(cartProvider.notifier).clear();
                     ref.read(authStateProvider.notifier).logout();
-                  case 'inventory':
-                    _withModal(() => Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => const InventoryScreen()),
-                        ));
-                  case 'history':
-                    _withModal(() => SalesHistoryScreen.show(context));
-                  case 'scorecard':
-                    ref.read(usageBeaconProvider).opened('reports');
-                    _withModal(() => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const ScorecardScreen(),
-                          ),
-                        ));
                   case 'returns':
                     _processReturn(settings);
                   case 'exchange':
                     _exchangeItems(settings);
-                  case 'payment':
-                    _recordPayment(settings);
                   case 'expense':
                     _withModal(() => RecordExpenseDialog.show(context, settings));
                   case 'receipts':
@@ -309,8 +319,6 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                           context: context,
                           builder: (_) => const _ShortcutsDialog(),
                         ));
-                  case 'guide':
-                    _withModal(() => UserGuideScreen.show(context));
                 }
               },
             ),
@@ -330,6 +338,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                       customers: data.customers,
                       busy: _processing,
                       onHold: _holdCurrentSale,
+                      onClear: _clearCart,
                       onCharge: () => _charge(settings),
                       onInvoice: () => _chargeToInvoice(settings),
                       onClose: () => Navigator.of(context).maybePop(),
@@ -361,17 +370,18 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                     return Column(
                       children: [
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(AppTokens.s4, AppTokens.s4, AppTokens.s4, 0),
-                          child: _SearchBar(
+                          padding: const EdgeInsets.fromLTRB(AppTokens.s4, AppTokens.s1, AppTokens.s4, 0),
+                          child: AppSearchField(
                             controller: _searchCtrl,
                             focusNode: _searchFocus,
+                            hint: 'Search products or scan a barcode',
                             onChanged: (v) => _query.value = v,
+                            // Enter adds the matched product.
                             onSubmitted: (_) => _addFromSearch(sellable, query),
                             onClear: () {
                               _searchCtrl.clear();
                               _query.value = '';
                             },
-                            resultCount: query.trim().isEmpty ? null : filtered.length,
                           ),
                         ),
                         // Menu sections, in the order the owner arranged them.
@@ -396,9 +406,14 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                           )
                         else if (data.error != null && data.products.isEmpty)
                           Expanded(
-                            child: _ErrorState(
-                              error: data.error!,
-                              onRetry: () => ref.read(posDataProvider.notifier).initialize(),
+                            child: EmptyState(
+                              icon: Symbols.cloud_off_rounded,
+                              title: "Couldn't load products",
+                              message: data.error,
+                              action: FilledButton(
+                                onPressed: () => ref.read(posDataProvider.notifier).initialize(),
+                                child: const Text('Try again'),
+                              ),
                             ),
                           )
                         else
@@ -418,9 +433,15 @@ class _PosScreenState extends ConsumerState<PosScreen> {
               if (twoPane)
                 Container(
                   width: cartWidth,
+                  margin: const EdgeInsets.only(right: AppTokens.s3, bottom: AppTokens.s3),
+                  clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
-                    border: Border(left: BorderSide(color: scheme.outlineVariant)),
+                    borderRadius: BorderRadius.circular(AppTokens.radiusLg),
                     color: scheme.surfaceContainerLowest,
+                  ),
+                  foregroundDecoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+                    border: Border.all(color: scheme.outlineVariant),
                   ),
                   child: CartSidebar(
                     settings: settings,
@@ -428,6 +449,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                     busy: _processing,
                     cashFocusNode: _cashFocus,
                     onHold: _holdCurrentSale,
+                    onClear: _clearCart,
                     onCharge: () => _charge(settings),
                     onInvoice: () => _chargeToInvoice(settings),
                     onSaveToBill: settings.isHospitality
@@ -452,6 +474,39 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     LogicalKeyboardKey.f5,
   ];
 
+  /// Empty the basket, with a way back: the button sits beside things a
+  /// cashier presses all day, and a full basket is minutes of work.
+  void _clearCart() {
+    final before = ref.read(cartProvider);
+    if (before.items.isEmpty) return;
+    // Anything taken off the queue into this cart goes back on it: the table
+    // is still waiting to be served by somebody. Those cannot be undone here,
+    // because another till may take the order in the meantime.
+    final hadOrders = _cartOrderIds.isNotEmpty;
+    _releaseCartOrders();
+    ref.read(cartProvider.notifier).clear();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('Cart cleared'),
+          duration: const Duration(seconds: 5),
+          persist: false,
+          action: hadOrders
+              ? null
+              : SnackBarAction(
+                  label: 'Undo',
+                  onPressed: () {
+                    // Not over a sale that has been started since.
+                    if (ref.read(cartProvider).items.isEmpty) {
+                      ref.read(cartProvider.notifier).restore(before);
+                    }
+                  },
+                ),
+        ),
+      );
+  }
+
   Map<ShortcutActivator, VoidCallback> _shortcuts(StoreSettings settings) {
     final methods = settings.effectiveMethods;
     return {
@@ -462,18 +517,22 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       const SingleActivator(LogicalKeyboardKey.enter, control: true): () {
         // Read the cart fresh on each press — _charge has its own re-entrancy
         // guard, so this just avoids acting on an empty cart.
-        if (ref.read(cartProvider).items.isNotEmpty && !_processing) {
-          _charge(settings);
+        final cart = ref.read(cartProvider);
+        if (cart.items.isEmpty || _processing) return;
+        // The same rule the Charge button follows: cash has to be counted in
+        // first, or the sale is banked with no cash received against it.
+        if (settings.isCashMethod(cart.paymentMethod) && cart.cashReceived < cart.totals().total) {
+          _cashFocus.requestFocus();
+          _say('Enter the cash received first.');
+          return;
         }
+        _charge(settings);
       },
       const SingleActivator(LogicalKeyboardKey.keyH, control: true): () {
         if (ref.read(cartProvider).items.isNotEmpty) _holdCurrentSale();
       },
       const SingleActivator(LogicalKeyboardKey.keyL, control: true): () {
-        // Anything taken off the queue into this cart goes back on it: the
-        // table is still waiting to be served by somebody.
-        _releaseCartOrders();
-        ref.read(cartProvider.notifier).clear();
+        _clearCart();
       },
       const SingleActivator(LogicalKeyboardKey.f1): () {
         _withModal(() => showDialog(context: context, builder: (_) => const DiagnosticsDialog()));
@@ -549,9 +608,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     _query.value = '';
   }
 
-  void _addProduct(Product product) {
+  void _addProduct(Product product, {double? units}) {
     final settings = ref.read(posDataProvider).settings ?? StoreSettings();
-    final err = ref.read(cartProvider.notifier).addProduct(product);
+    final err = ref.read(cartProvider.notifier).addProduct(product, units: units);
     if (err == 'Out of stock') {
       _withModal(() => OutOfStockDialog.show(context, product, settings));
       return;
@@ -587,6 +646,17 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       return;
     }
     final product = findProductForCode(trimmed, products);
+    // A carton's own barcode, in a shop that sells wholesale: the whole
+    // carton goes on, in units.
+    final pack = product == null && settings.wholesaleEnabled ? packForCode(products, trimmed) : null;
+    if (pack != null) {
+      _addProduct(pack.product, units: pack.pack.units);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Added: 1 × ${pack.pack.name} of ${pack.product.name}'),
+        duration: const Duration(seconds: 2),
+      ));
+      return;
+    }
     if (product == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('No product for code "$trimmed"'), duration: const Duration(seconds: 2)),
@@ -623,7 +693,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     if (cart.items.isEmpty) return;
     // Snapshot the cart and clear it synchronously, so a rapid second tap (or
     // Ctrl+H) sees an empty cart and can't hold the same items twice.
-    final cartJson = jsonEncode(cart.items.map((e) => e.toJson()).toList());
+    final cartJson = HeldCart.encode(cart);
     ref.read(cartProvider.notifier).clear();
     _releaseCartOrders();
     await ref.read(appDatabaseProvider).addHeldSale(cartJson);
@@ -770,7 +840,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     }
     // Named, with the sale, so it can be finished by hand rather than guessed
     // at. The bill is deliberately left on the till so it is not forgotten.
-    _say('Paid, but ${tab.label} still shows as open. Settle it against sale $saleId.',
+    _say('The sale is saved, but ${tab.label} still shows as open. Settle it against sale $saleId.',
         seconds: 10);
   }
 
@@ -1083,11 +1153,12 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       // for, so it is recorded as its own tender line. Booking the whole total
       // as cash would show money entering the drawer that never did — the
       // refund from the return is what balances it.
+      final stamp = saleTimestampFor(ref.read(saleDateProvider));
       final payments = <Payment>[
         if (totals.exchangeCredit > 0)
           Payment(
             id: '${DateTime.now().millisecondsSinceEpoch}-x',
-            date: DateTime.now().toUtc().toIso8601String(),
+            date: stamp,
             amount: totals.exchangeCredit,
             method: 'Exchange credit',
             reference: cart.exchangeSaleId,
@@ -1095,9 +1166,13 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         if (totals.total > 0)
           Payment(
             id: DateTime.now().millisecondsSinceEpoch.toString(),
-            date: DateTime.now().toUtc().toIso8601String(),
+            date: stamp,
             amount: totals.total,
             method: cart.paymentMethod!,
+            // What the sale is matched to the operator's statement by.
+            reference: settings.isMobileMoneyMethod(cart.paymentMethod)
+                ? manualMobileMoneyReference(cart.mobileMoneyId)
+                : null,
           ),
       ];
 
@@ -1109,6 +1184,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
       final salesRepo = ref.read(salesRepositoryProvider);
       final sale = salesRepo.buildSale(
+        timestamp: stamp,
         cart: cart.items,
         subtotal: totals.subtotal,
         tax: totals.tax,
@@ -1128,6 +1204,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         payments: payments,
         tabLabel: _activeTab?.label,
         overrideId: overrideId,
+        soldBy: ref.read(authStateProvider).session?.user.soldByToken,
       );
 
       // A bill is CLAIMED before any money is recorded. Two waiters who both
@@ -1194,8 +1271,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
   /// Complete the sale as an INVOICE: goods leave now, the customer settles
   /// later. The sale is banked unpaid, the amount lands on the customer's
-  /// account (the server adds it to `account_balance`), and terms run 30 days
-  /// from today — matching the web POS's "Create Invoice".
+  /// account (the server adds it to `account_balance`), due on the day the
+  /// cashier chooses — matching the web POS's "Pay later".
   ///
   /// No payment row is written: nothing was tendered. Recording the payment
   /// when it arrives is what closes the invoice.
@@ -1211,23 +1288,15 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     // account to charge and no one to chase.
     if (cart.customer == null) return false;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Charge to account?'),
-        content: Text(
-          '${formatCurrency(totals.total, settings)} will be added to '
-          '${cart.customer!.name}\'s account, due in 30 days. '
-          'No payment is being taken now.',
-        ),
-        actions: [
-          TextButton(onPressed: () => popOnce(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => popOnce(ctx, true), child: const Text('Charge to account')),
-        ],
-      ),
-    );
     // Cancel, Escape, or a tap outside all mean the same thing: don't invoice.
-    if (confirmed != true || !mounted) return false;
+    final soldOn = ref.read(saleDateProvider);
+    final due = await DueDateDialog.show(
+      context,
+      soldOn: soldOn,
+      customerName: cart.customer!.name,
+      amount: formatCurrency(totals.total, settings),
+    );
+    if (due == null || !mounted) return false;
 
     setState(() => _processing = true);
     try {
@@ -1237,6 +1306,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
       final salesRepo = ref.read(salesRepositoryProvider);
       final sale = salesRepo.buildSale(
+        timestamp: saleTimestampFor(soldOn),
         cart: cart.items,
         subtotal: totals.subtotal,
         tax: totals.tax,
@@ -1248,16 +1318,27 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         customerId: cart.customer!.id,
         customerName: cart.customer!.name,
         customerPhone: cart.customerPhone ?? cart.customer!.phone,
-        dueDate: DateTime.now().toUtc().add(const Duration(days: 30)).toIso8601String(),
+        dueDate: isoDay(due),
         payments: const [],
+        tabLabel: _activeTab?.label,
         overrideId: overrideId,
+        soldBy: ref.read(authStateProvider).session?.user.soldByToken,
       );
 
+      // A bill put on account is settled like a paid one: claimed first, closed
+      // after. Left open, the table could be charged for the same goods again.
+      final tab = _activeTab;
+      if (tab != null && !await _claimBill(tab)) return false;
+
       await salesRepo.finalizeSale(sale);
-      unawaited(ref.read(syncEngineProvider).drain());
       // Goods have left, so the order is fulfilled — whether the money comes
-      // now or in thirty days.
-      await _markOrdersSold(sale.transactionId);
+      // now or later.
+      if (tab != null) {
+        await _closeBill(tab, sale.transactionId);
+      } else {
+        unawaited(ref.read(syncEngineProvider).drain());
+        await _markOrdersSold(sale.transactionId);
+      }
 
       ref.read(cartProvider.notifier).clear();
       _searchCtrl.clear();
@@ -1384,7 +1465,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Refund processed: \$${record.refundAmount.toStringAsFixed(2)} via ${record.refundMethod}',
+            'Refunded ${formatCurrency(record.refundAmount, settings)} · ${refundMethodLabel(record.refundMethod)}',
           ),
           duration: const Duration(seconds: 3),
         ),
@@ -1432,19 +1513,20 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     if (_modalOpen) return;
     _modalOpen = true;
     try {
-      final taken = await RecordPaymentDialog.show(context, settings);
-      if (taken != true || !mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Payment recorded')),
-      );
+      // Collect: who owes, then Receive payment — the web till's section.
+      await CollectScreen.show(context, settings);
     } finally {
       _modalOpen = false;
     }
   }
 }
 
-/// Top app bar: store identity on the left, sync status + actions + the user
-/// menu on the right.
+/// The height of the till's bar. The cart column gets the rest of the window.
+const double tillBarHeight = 64;
+
+/// The till's bar: the shop and its sections on the left, what is happening
+/// and what can be done on the right. Whoever is signed in is named inside
+/// their menu, not beside it, which leaves room for a long shop name.
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.settings,
@@ -1452,9 +1534,7 @@ class _TopBar extends StatelessWidget {
     required this.userEmail,
     required this.userRole,
     required this.canRecordExpenses,
-    required this.canViewInventory,
     required this.canPerformReturns,
-    required this.canSeeOwnFigures,
     required this.loading,
     required this.lastUpdated,
     required this.onHeldSales,
@@ -1465,16 +1545,24 @@ class _TopBar extends StatelessWidget {
     this.ordersWaiting = 0,
     required this.onRefresh,
     required this.onMenuSelect,
+    required this.tillOpen,
+    required this.onCashDrawer,
+    required this.onCollect,
+    required this.onHistory,
   });
+
+  /// Whether a till is open; null while unknown, which shows no warning.
+  final bool? tillOpen;
+  final VoidCallback onCashDrawer;
+  final VoidCallback onCollect;
+  final VoidCallback onHistory;
 
   final StoreSettings settings;
   final String userName;
   final String userEmail;
   final String userRole;
   final bool canRecordExpenses;
-  final bool canViewInventory;
   final bool canPerformReturns;
-  final bool canSeeOwnFigures;
   final bool loading;
   final DateTime? lastUpdated;
   final VoidCallback onHeldSales;
@@ -1511,435 +1599,156 @@ class _TopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final initials = _initials(userName.isNotEmpty ? userName : userEmail);
+    final theme = Theme.of(context);
+    final who = userName.isNotEmpty ? userName : userEmail;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLowest,
-        border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: AppTokens.s4),
-      child: Row(
-        children: [
-          const SalePilotLogo.icon(size: 40),
-          const SizedBox(width: AppTokens.s3),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
+    return LayoutBuilder(
+      builder: (context, box) {
+        // The shop's name is the first thing to go: the cashier knows where
+        // they are, and the sections and warnings are what they work from.
+        final roomy = box.maxWidth >= 1000;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppTokens.s4),
+          child: Row(
             children: [
-              Text(
-                settings.storeName,
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: -0.2),
-              ),
-              Text(
-                'Till',
-                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
-              ),
-            ],
-          ),
-          const Spacer(),
-          const SyncStatusPill(),
-          const SizedBox(width: AppTokens.s2),
-          // Only renders at all for a shop that files with ZRA.
-          const ZraStatusPill(),
-          const NotificationsBell(),
-          if (activeBillLabel != null) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: scheme.primary.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.table_restaurant, size: 16, color: scheme.primary),
-                  const SizedBox(width: 6),
-                  Text(
-                    activeBillLabel!,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: scheme.primary,
+              if (roomy) ...[
+                Flexible(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: AppTokens.s1, right: AppTokens.s4),
+                    child: Text(
+                      settings.storeName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge,
                     ),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppTokens.s1),
-          ],
-          if (onTableOrders != null)
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
+                ),
+              ],
+              // The till's sections, as on the web till and the phone:
+              // Till · Collect · History, then the cash drawer.
+              AppPill(label: 'Till', selected: true, onTap: () {}),
+              const SizedBox(width: 4),
+              AppPill(label: 'Collect', selected: false, onTap: onCollect),
+              const SizedBox(width: 4),
+              AppPill(label: 'History', selected: false, onTap: onHistory),
+              const Spacer(),
+              if (activeBillLabel != null)
+                Flexible(
+                  flex: 2,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: AppTokens.s2),
+                    child: StatusChip(
+                      activeBillLabel!,
+                      color: theme.colorScheme.primary,
+                      icon: Symbols.table_restaurant_rounded,
+                    ),
+                  ),
+                ),
+              if (tillOpen == false)
+                FilledButton.tonal(
+                  onPressed: onCashDrawer,
+                  child: Text(roomy ? 'Till closed · Open' : 'Open till'),
+                ),
+              const SizedBox(width: AppTokens.s2),
+              const SyncStatusPill(),
+              // Only renders at all for a shop that files with ZRA.
+              const ZraStatusPill(),
+              const NotificationsBell(),
+              if (onTableOrders != null)
                 IconButton(
-                  icon: const Icon(Icons.qr_code_scanner_rounded),
+                  icon: Badge(
+                    isLabelVisible: ordersWaiting > 0,
+                    backgroundColor: theme.colorScheme.error,
+                    label: Text(ordersWaiting > 9 ? '9+' : '$ordersWaiting'),
+                    child: const Icon(Symbols.qr_code_scanner_rounded),
+                  ),
                   tooltip: ordersWaiting == 0
                       ? 'Table orders'
                       : '$ordersWaiting table order${ordersWaiting == 1 ? '' : 's'} waiting',
                   onPressed: onTableOrders,
                 ),
-                if (ordersWaiting > 0)
-                  Positioned(
-                    right: 2,
-                    top: 2,
-                    child: IgnorePointer(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: AppTokens.brandSecondary,
-                          borderRadius: BorderRadius.circular(AppTokens.radiusXl),
-                        ),
-                        child: Text(
-                          ordersWaiting > 9 ? '9+' : '$ordersWaiting',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          if (onPrintBill != null)
-            IconButton(
-              icon: const Icon(Icons.print_outlined),
-              tooltip: 'Print the bill',
-              onPressed: onPrintBill,
-            ),
-          if (onOpenBills != null)
-            IconButton(
-              icon: const Icon(Icons.table_restaurant_outlined),
-              tooltip: 'Open bills',
-              onPressed: onOpenBills,
-            )
-          else
-            IconButton(
-              icon: const Icon(Icons.pause_circle_outline),
-              tooltip: 'Held sales',
-              onPressed: onHeldSales,
-            ),
-          IconButton(
-            icon: loading
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh),
-            tooltip: lastUpdated == null
-                ? 'Refresh catalog'
-                : 'Refresh catalog — updated ${_ago(lastUpdated!)}',
-            onPressed: onRefresh,
-          ),
-          const SizedBox(width: AppTokens.s2),
-          PopupMenuButton<String>(
-            tooltip: 'Account',
-            onSelected: onMenuSelect,
-            offset: const Offset(0, 48),
-            itemBuilder: (context) => [
-              // `inventory:read` — staff see stock levels here but cannot
-              // change them (the screen itself hides its write actions).
-              if (canViewInventory) ...[
-                const PopupMenuItem(
-                  value: 'inventory',
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.inventory_2_outlined),
-                    title: Text('Stock'),
-                  ),
+              if (onPrintBill != null)
+                IconButton(
+                  icon: const Icon(Symbols.print_rounded),
+                  tooltip: 'Print the bill',
+                  onPressed: onPrintBill,
                 ),
-                const PopupMenuDivider(),
-              ],
-              // Recent sales and their receipts. Anyone who can ring a sale can
-              // hand over a second copy of one — it is the same counter job.
-              const PopupMenuItem(
-                value: 'history',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.history_rounded),
-                  title: Text('Sales history'),
+              if (onOpenBills != null)
+                IconButton(
+                  icon: const Icon(Symbols.table_restaurant_rounded),
+                  tooltip: 'Open bills',
+                  onPressed: onOpenBills,
+                )
+              else
+                IconButton(
+                  icon: const Icon(Symbols.pause_circle_rounded),
+                  tooltip: 'Held sales',
+                  onPressed: onHeldSales,
                 ),
+              IconButton(
+                icon: loading ? const BusyDot(size: 18) : const Icon(Symbols.refresh_rounded),
+                tooltip: lastUpdated == null
+                    ? 'Refresh products'
+                    : 'Refresh products (updated ${_ago(lastUpdated!)})',
+                onPressed: onRefresh,
               ),
-              const PopupMenuDivider(),
-              // A cashier's own takings, baskets and payment mix, from the
-              // server. Nothing on this computer is added up to produce it:
-              // this terminal knows its own sales, not the ones rung up on
-              // the web till or another counter.
-              if (canSeeOwnFigures) ...[
-                const PopupMenuItem(
-                  value: 'scorecard',
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.insights_rounded),
-                    title: Text('My figures'),
-                  ),
-                ),
-                const PopupMenuDivider(),
-              ],
-              // `returns:perform` — money back out of the till.
-              if (canPerformReturns) ...[
-                const PopupMenuItem(
-                  value: 'returns',
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.assignment_return_outlined),
-                    title: Text('Process return'),
-                  ),
-                ),
-                // Swapping goods is a return plus a sale, so it needs the same
-                // permission as a refund.
-                const PopupMenuItem(
-                  value: 'exchange',
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.swap_horiz_rounded),
-                    title: Text('Exchange items'),
-                  ),
-                ),
-              ],
-              // Settling an invoice is taking money in — the same right as
-              // ringing a sale.
-              const PopupMenuItem(
-                value: 'payment',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.price_check_rounded),
-                  title: Text('Record payment'),
-                ),
-              ),
-              // Petty cash out of the till. Sales staff hold `expenses:record`
-              // server-side, so this is not an admin-only action.
-              if (canRecordExpenses)
-                const PopupMenuItem(
-                  value: 'expense',
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.receipt_long_outlined),
-                    title: Text('Record expense'),
-                  ),
-                ),
-              const PopupMenuItem(
-                value: 'receipts',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.receipt_long_outlined),
-                  title: Text('Receipt options'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'printer',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.print_outlined),
-                  title: Text('Receipt printer'),
-                ),
-              ),
-              // Setting table ordering up: printing the codes, the birthday
-              // reward, the offers members see. In the menu rather than the
-              // bar because it is done once and then left alone.
-              const PopupMenuItem(
-                value: 'tablecodes',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.qr_code_2),
-                  title: Text('Table codes & offers'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'diagnostics',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.sync_alt),
-                  title: Text('Sync diagnostics'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'shortcuts',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.keyboard_outlined),
-                  title: Text('Keyboard shortcuts'),
-                ),
-              ),
-              // How to use the till, in plain language. Written once in the web
-              // repo and compiled into this app, so it can never describe a
-              // button that was renamed there and not here.
-              const PopupMenuItem(
-                value: 'guide',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.menu_book_outlined),
-                  title: Text('User guide'),
-                ),
-              ),
-              const PopupMenuDivider(),
-              const PopupMenuItem(
-                value: 'logout',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.logout),
-                  title: Text('Sign out'),
-                ),
+              const SizedBox(width: AppTokens.s1),
+              PopupMenuButton<String>(
+                tooltip: 'Account and till options',
+                onSelected: onMenuSelect,
+                position: PopupMenuPosition.under,
+                itemBuilder: (context) => _menu(context, who),
+                child: Padding(padding: const EdgeInsets.all(4), child: InitialAvatar(who, radius: 18)),
               ),
             ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircleAvatar(
-                    radius: 18,
-                    backgroundColor: scheme.primary,
-                    child: Text(
-                      initials,
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
-                    ),
-                  ),
-                  const SizedBox(width: AppTokens.s2),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        userName.isNotEmpty ? userName : userEmail,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                      ),
-                      if (userRole.isNotEmpty)
-                        Text(
-                          userRole,
-                          style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(Icons.expand_more, size: 18, color: scheme.onSurfaceVariant),
-                ],
-              ),
-            ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  String _initials(String source) {
-    final parts = source.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
-    if (parts.isEmpty) return '?';
-    if (parts.length == 1) return parts.first.characters.first.toUpperCase();
-    return (parts.first.characters.first + parts.last.characters.first).toUpperCase();
-  }
-}
-
-/// Catalog search field with an inline clear button and an optional result count.
-class _SearchBar extends StatelessWidget {
-  const _SearchBar({
-    required this.controller,
-    required this.focusNode,
-    required this.onChanged,
-    required this.onSubmitted,
-    required this.onClear,
-    required this.resultCount,
-  });
-
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final ValueChanged<String> onChanged;
-
-  /// Enter adds the matched product — see `_addFromSearch`.
-  final ValueChanged<String> onSubmitted;
-  final VoidCallback onClear;
-  final int? resultCount;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        Expanded(
-          child: TextField(
-            controller: controller,
-            focusNode: focusNode,
-            onChanged: onChanged,
-            onSubmitted: onSubmitted,
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              hintText: 'Search products by name, SKU or barcode…',
-              prefixIcon: const Icon(Icons.search, size: 20),
-              suffixIcon: controller.text.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: const Icon(Icons.close, size: 18),
-                      tooltip: 'Clear',
-                      onPressed: onClear,
-                    ),
-            ),
-          ),
-        ),
-        if (resultCount != null) ...[
-          const SizedBox(width: AppTokens.s3),
-          Text(
-            resultCount == 1 ? '1 result' : '$resultCount results',
-            style: TextStyle(
-              color: scheme.onSurfaceVariant,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-/// Full-panel error state shown when the catalog fails to load with no cache.
-class _ErrorState extends StatelessWidget {
-  const _ErrorState({required this.error, required this.onRetry});
-
-  final String error;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppTokens.s8),
+  /// What is done at a till now and then. Stock, reports, customers and the
+  /// user guide are not repeated here: they are in the sidebar beside it.
+  List<PopupMenuEntry<String>> _menu(BuildContext context, String who) {
+    final theme = Theme.of(context);
+    return [
+      PopupMenuItem<String>(
+        enabled: false,
         child: Column(
-          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 88,
-              height: 88,
-              decoration: BoxDecoration(
-                color: scheme.errorContainer,
-                shape: BoxShape.circle,
+            Text(who, style: theme.textTheme.titleSmall),
+            if (userRole.isNotEmpty)
+              Text(
+                userRole.replaceAll('_', ' '),
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
               ),
-              child: Icon(Icons.cloud_off_outlined, size: 40, color: scheme.onErrorContainer),
-            ),
-            const SizedBox(height: AppTokens.s4),
-            Text(
-              "Couldn't load products",
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: AppTokens.s1),
-            Text(
-              error,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13, height: 1.5),
-            ),
-            const SizedBox(height: AppTokens.s5),
-            FilledButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Try again'),
-            ),
           ],
         ),
       ),
-    );
+      const PopupMenuDivider(),
+      menuItem('drawer', Symbols.point_of_sale_rounded, 'Cash drawer'),
+      // `returns:perform` — money back out of the till. Swapping goods is a
+      // return plus a sale, so it needs the same permission as a refund.
+      if (canPerformReturns) ...[
+        menuItem('returns', Symbols.assignment_return_rounded, 'Process return'),
+        menuItem('exchange', Symbols.swap_horiz_rounded, 'Exchange items'),
+      ],
+      // Petty cash out of the till. Sales staff hold `expenses:record`
+      // server-side, so this is not an admin-only action.
+      if (canRecordExpenses) menuItem('expense', Symbols.receipt_long_rounded, 'Record expense'),
+      const PopupMenuDivider(),
+      menuItem('receipts', Symbols.receipt_rounded, 'Receipt options'),
+      menuItem('printer', Symbols.print_rounded, 'Receipt printer'),
+      // Setting table ordering up: printing the codes, the birthday reward,
+      // the offers members see. In the menu rather than the bar because it is
+      // done once and then left alone.
+      menuItem('tablecodes', Symbols.qr_code_2_rounded, 'Table codes & offers'),
+      menuItem('diagnostics', Symbols.sync_rounded, 'Sync diagnostics'),
+      menuItem('shortcuts', Symbols.keyboard_rounded, 'Keyboard shortcuts'),
+      const PopupMenuDivider(),
+      menuItem('logout', Symbols.logout_rounded, 'Sign out'),
+    ];
   }
 }
 
@@ -1950,6 +1759,7 @@ class _ShortcutsDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     const rows = <List<String>>[
       ['Ctrl + Enter', 'Charge current sale'],
+      ['F2 to F5', 'Choose how they are paying'],
       ['Ctrl + H', 'Hold current sale'],
       ['Ctrl + L', 'Clear cart'],
       ['F1', 'Open sync diagnostics'],
@@ -1977,7 +1787,7 @@ class _ShortcutsDialog extends StatelessWidget {
                       ),
                       child: Text(
                         r[0],
-                        style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w600),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
                   ),
@@ -2017,50 +1827,14 @@ class _MenuSections extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (sections.isEmpty) return const SizedBox.shrink();
-    final scheme = Theme.of(context).colorScheme;
-
-    Widget chip(String label, String? id) {
-      final selected = active == id;
-      return Padding(
-        padding: const EdgeInsets.only(right: AppTokens.s2),
-        child: InkWell(
-          onTap: () => onPick(id),
-          borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-          child: Container(
-            // 44 high so it is a comfortable target on a touch till.
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: AppTokens.s4),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: selected ? scheme.primary : scheme.surface,
-              borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-              border: Border.all(
-                color: selected ? scheme.primary : scheme.outlineVariant,
-              ),
-            ),
-            child: Text(
-              label,
-              style: TextStyle(
-                color: selected ? scheme.onPrimary : scheme.onSurface,
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
     return Padding(
       padding: const EdgeInsets.fromLTRB(AppTokens.s4, AppTokens.s3, AppTokens.s4, 0),
-      child: SizedBox(
-        height: 44,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          children: [
-            chip('All', null),
-            for (final s in sections) chip(s.name, s.id),
-          ],
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: FilterPills<String?>(
+          options: {null: 'All', for (final s in sections) s.id: s.name},
+          value: active,
+          onChanged: onPick,
         ),
       ),
     );

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/app_prefs.dart';
 import '../../core/branding.dart';
@@ -10,6 +11,7 @@ import '../../shared/tap_guard.dart';
 import 'auth_controller.dart';
 import 'forgot_password_dialog.dart';
 import 'register_screen.dart';
+import '../../shared/app_ui.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -97,147 +99,52 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 }
 
+/// Beside the form on a wide window: who this is and what it does, on the
+/// brand's navy, with nothing moving or glowing.
 class _BrandPanel extends StatelessWidget {
+  static const _points = [
+    (Symbols.barcode_scanner_rounded, 'Scan or tap, then charge'),
+    (Symbols.cloud_off_rounded, 'Keeps selling without the internet'),
+    (Symbols.receipt_long_rounded, 'Prints receipts and opens the drawer'),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
     return Container(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            AppTokens.brandPrimary, // deep navy
-            Color(0xFF1A428A), // primary container navy
-            Color(0xFF001944), // darkest navy
-          ],
-        ),
-      ),
-      child: Stack(
+      color: AppTokens.brandPrimary,
+      padding: const EdgeInsets.all(AppTokens.s10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Decorative blurred circles
-          Positioned(
-            top: -120,
-            right: -80,
-            child: _blurCircle(280, Colors.white.withValues(alpha: 0.16)),
+          Row(
+            children: [
+              const SalePilotLogo.icon(size: 44),
+              const SizedBox(width: 12),
+              Text('SalePilot', style: text.titleLarge?.copyWith(color: Colors.white)),
+            ],
           ),
-          Positioned(
-            bottom: -100,
-            left: -60,
-            child: _blurCircle(320, Colors.white.withValues(alpha: 0.08)),
+          const Spacer(),
+          Text(
+            'Sell faster.\nEven offline.',
+            style: text.displayMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w600, height: 1.15),
           ),
-          // Vibrant orange accent — the brand's "conversion" energy.
-          Positioned(
-            top: 200,
-            left: 80,
-            child: _blurCircle(160, AppTokens.brandSecondary.withValues(alpha: 0.28)),
-          ),
-          // Content
-          Padding(
-            padding: const EdgeInsets.all(AppTokens.s10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    const SalePilotLogo.icon(size: 44),
-                    const SizedBox(width: 12),
-                    const Text(
-                      'SalePilot',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                  ],
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Sell faster.\nEven offline.',
-                      style: Theme.of(context).textTheme.displayMedium?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            height: 1.1,
-                            letterSpacing: -1,
-                          ),
-                    ),
-                    const SizedBox(height: AppTokens.s4),
-                    Text(
-                      'A modern point-of-sale designed for real shop floors.',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.85),
-                        fontSize: 16,
-                        height: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: AppTokens.s8),
-                    ..._features(scheme),
-                  ],
-                ),
-                Text(
-                  '© ${DateTime.now().year} SalePilot',
-                  style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  List<Widget> _features(ColorScheme scheme) {
-    const items = [
-      ('⚡', 'Lightning-fast checkout'),
-      ('📦', 'Offline-first — never lose a sale'),
-      ('🖨', 'Receipt printing & barcode scanning'),
-    ];
-    return items
-        .map((e) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
+          const SizedBox(height: AppTokens.s8),
+          for (final (icon, label) in _points)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(
                 children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(e.$1, style: const TextStyle(fontSize: 14)),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    e.$2,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.9),
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
+                  Icon(icon, color: Colors.white.withValues(alpha: 0.85), size: 24),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(label, style: text.bodyLarge?.copyWith(color: Colors.white.withValues(alpha: 0.9))),
                   ),
                 ],
               ),
-            ))
-        .toList();
-  }
-
-  Widget _blurCircle(double size, Color color) {
-    return IgnorePointer(
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(
-            colors: [color, color.withValues(alpha: 0)],
-          ),
-        ),
+            ),
+          const Spacer(flex: 2),
+        ],
       ),
     );
   }
@@ -286,7 +193,7 @@ class _LoginForm extends ConsumerWidget {
                   const SizedBox(width: 10),
                   Text(
                     AppConfig.appName,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
                   ),
                 ],
               ),
@@ -294,7 +201,7 @@ class _LoginForm extends ConsumerWidget {
           }),
           Text(
             'Welcome back',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(letterSpacing: -0.5),
+            style: Theme.of(context).textTheme.headlineMedium,
           ),
           const SizedBox(height: AppTokens.s2),
           Text(
@@ -308,7 +215,7 @@ class _LoginForm extends ConsumerWidget {
             autofillHints: const [AutofillHints.email, AutofillHints.username],
             decoration: const InputDecoration(
               labelText: 'Email',
-              prefixIcon: Icon(Icons.alternate_email, size: 18),
+              prefixIcon: Icon(Symbols.mail_rounded),
             ),
             validator: (v) {
               if (v == null || v.trim().isEmpty) return 'Email is required';
@@ -323,9 +230,10 @@ class _LoginForm extends ConsumerWidget {
             autofillHints: const [AutofillHints.password],
             decoration: InputDecoration(
               labelText: 'Password',
-              prefixIcon: const Icon(Icons.lock_outline, size: 18),
+              prefixIcon: const Icon(Symbols.lock_rounded),
               suffixIcon: IconButton(
-                icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18),
+                icon: Icon(obscure ? Symbols.visibility_rounded : Symbols.visibility_off_rounded),
+                tooltip: obscure ? 'Show password' : 'Hide password',
                 onPressed: onToggleObscure,
               ),
             ),
@@ -353,12 +261,11 @@ class _LoginForm extends ConsumerWidget {
                 padding: const EdgeInsets.all(AppTokens.s3),
                 decoration: BoxDecoration(
                   color: scheme.errorContainer,
-                  borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-                  border: Border.all(color: scheme.error.withValues(alpha: 0.2)),
+                  borderRadius: BorderRadius.circular(AppTokens.radiusMd),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.error_outline, color: scheme.onErrorContainer, size: 18),
+                    Icon(Symbols.error_rounded, color: scheme.onErrorContainer, size: 18),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -376,15 +283,8 @@ class _LoginForm extends ConsumerWidget {
             height: 52,
             child: FilledButton(
               onPressed: loading ? null : onSubmit,
-              style: FilledButton.styleFrom(
-                textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
               child: loading
-                  ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
+                  ? const BusyDot(size: 20)
                   : const Text('Sign in'),
             ),
           ),
@@ -399,13 +299,11 @@ class _LoginForm extends ConsumerWidget {
                 'assets/google_g_logo.png',
                 width: 18,
                 height: 18,
-                errorBuilder: (_, _, _) => const Icon(Icons.login, size: 18),
+                errorBuilder: (_, _, _) => const Icon(Symbols.login_rounded, size: 18),
               ),
               label: const Text('Continue with Google'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: scheme.onSurface,
-                side: BorderSide(color: scheme.outline),
-                textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
               ),
             ),
           ),
@@ -446,7 +344,7 @@ class _LoginForm extends ConsumerWidget {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.dns_outlined, size: 14, color: scheme.onSurfaceVariant),
+                  Icon(Symbols.dns_rounded, size: 14, color: scheme.onSurfaceVariant),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -454,7 +352,6 @@ class _LoginForm extends ConsumerWidget {
                       style: TextStyle(
                         color: scheme.onSurfaceVariant,
                         fontSize: 12,
-                        fontFamily: 'monospace',
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../app_providers.dart';
 import '../../core/config.dart';
@@ -7,6 +8,7 @@ import '../../core/theme.dart';
 import '../../core/url_launcher.dart';
 import '../auth/auth_controller.dart';
 import 'subscription.dart';
+import '../../shared/app_ui.dart';
 
 /// Full-screen block shown when the till cannot trade: the subscription (or
 /// trial) lapsed past its grace window, or a platform operator suspended the
@@ -57,27 +59,17 @@ class _SubscriptionGateState extends ConsumerState<SubscriptionGate> {
                 color: scheme.surfaceContainerLowest,
                 borderRadius: BorderRadius.circular(AppTokens.radius2xl),
                 border: Border.all(color: scheme.outlineVariant),
-                boxShadow: AppTokens.shadowMd(),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    width: 64,
-                    height: 64,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: scheme.errorContainer,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(Icons.lock_outline_rounded, size: 30, color: scheme.onErrorContainer),
-                  ),
+                  Icon(Symbols.lock_rounded, size: 40, color: scheme.onSurfaceVariant),
                   const SizedBox(height: AppTokens.s4),
                   Text(
                     _title(sub.lockKind),
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+                    style: Theme.of(context).textTheme.headlineSmall,
                   ),
                   const SizedBox(height: AppTokens.s2),
                   Text(
@@ -91,22 +83,22 @@ class _SubscriptionGateState extends ConsumerState<SubscriptionGate> {
                   ],
                   if (sub.endsAt != null) ...[
                     const SizedBox(height: AppTokens.s2),
-                    _chip(scheme, 'Period ended ${_formatDate(sub.endsAt!)}'),
+                    _chip(scheme, '${sub.endsAt!.isAfter(DateTime.now()) ? 'Paid until' : 'Period ended'} ${_formatDate(sub.endsAt!)}'),
                   ],
                   const SizedBox(height: AppTokens.s4),
                   _reassurance(context, pending),
                   const SizedBox(height: AppTokens.s5),
                   Text(
-                    'Pay from the SalePilot website — this till cannot take '
-                    'subscription payments. Sign in there with ${user?.email ?? 'your account'}.',
+                    'Pay on the SalePilot website, not here. '
+                    'Sign in there with ${user?.email ?? 'your account'}.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12, height: 1.4),
+                    style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13, height: 1.4),
                   ),
                   const SizedBox(height: AppTokens.s3),
                   SizedBox(
                     height: 52,
                     child: FilledButton.icon(
-                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                      icon: const Icon(Symbols.open_in_new_rounded, size: 18),
                       label: Text(
                         sub.lockKind == LockKind.subscriptionLapsed
                             ? 'Pay on the web'
@@ -121,13 +113,9 @@ class _SubscriptionGateState extends ConsumerState<SubscriptionGate> {
                     height: 48,
                     child: OutlinedButton.icon(
                       icon: _checking
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.refresh_rounded, size: 18),
-                      label: Text(_checking ? 'Checking…' : "I've renewed — re-check"),
+                          ? const BusyDot()
+                          : const Icon(Symbols.refresh_rounded, size: 18),
+                      label: Text(_checking ? 'Checking…' : "I've paid, check again"),
                       onPressed: _checking ? null : _recheck,
                     ),
                   ),
@@ -182,8 +170,8 @@ class _SubscriptionGateState extends ConsumerState<SubscriptionGate> {
     return Container(
       padding: const EdgeInsets.all(AppTokens.s4),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -194,12 +182,12 @@ class _SubscriptionGateState extends ConsumerState<SubscriptionGate> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.check_circle_outline_rounded, size: 16, color: scheme.primary),
+                  Icon(Symbols.check_circle_rounded, size: 20, color: scheme.primary),
                   const SizedBox(width: AppTokens.s2),
                   Expanded(
                     child: Text(
                       line,
-                      style: TextStyle(fontSize: 12, height: 1.4, color: scheme.onSurfaceVariant),
+                      style: TextStyle(fontSize: 14, height: 1.4, color: scheme.onSurfaceVariant),
                     ),
                   ),
                 ],
@@ -210,18 +198,7 @@ class _SubscriptionGateState extends ConsumerState<SubscriptionGate> {
     );
   }
 
-  Widget _chip(ColorScheme scheme, String text) {
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(AppTokens.radiusXl),
-        ),
-        child: Text(text, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12, fontWeight: FontWeight.w600)),
-      ),
-    );
-  }
+  Widget _chip(ColorScheme scheme, String text) => Center(child: StatusChip(text));
 }
 
 /// Thin persistent banner shown above the app while in the subscription grace
@@ -233,6 +210,7 @@ class SubscriptionBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const amber = AppTokens.brandWarning;
+    final ink = StatusChip.readable(amber, Theme.of(context).brightness);
     return Material(
       color: amber.withValues(alpha: 0.14),
       child: SafeArea(
@@ -241,7 +219,7 @@ class SubscriptionBanner extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: AppTokens.s4, vertical: 8),
           child: Row(
             children: [
-              const Icon(Icons.info_outline_rounded, size: 18, color: amber),
+              Icon(Symbols.info_rounded, size: 20, color: ink),
               const SizedBox(width: AppTokens.s2),
               Expanded(
                 child: Text(
@@ -253,7 +231,7 @@ class SubscriptionBanner extends StatelessWidget {
               TextButton(
                 onPressed: () => openExternalUrl(AppConfig.billingUrl),
                 style: TextButton.styleFrom(
-                  foregroundColor: amber,
+                  foregroundColor: ink,
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   minimumSize: const Size(0, 32),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,

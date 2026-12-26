@@ -103,6 +103,30 @@ void main() {
     await w.engine.dispose();
   });
 
+  test('a delivery is sent as goods bought, by how many arrived', () async {
+    final stub = _StubServer((m, p) => (200, {'id': 'p1'}));
+    final base = await stub.start();
+    addTearDown(stub.stop);
+
+    await seedProduct('p1', 10);
+    final w = wire(base);
+    // The screen was opened at 10; a sale has since taken it to 8.
+    final seen = (await w.products.watchAll().first).single;
+    await db.updateProductRow('p1', const ProductsCompanion(stock: Value(8)));
+    await w.products.receiveShipment(
+        product: seen, boxesReceived: 2, unitsPerBox: 12, note: 'Invoice 7');
+    await w.engine.drain();
+
+    final patch = stub.hits.singleWhere((h) => h.method == 'PATCH');
+    // The server compares this exact text to book it as a purchase.
+    expect(patch.body,
+        {'newQuantity': 24, 'reason': 'Receiving Stock', 'mode': 'delta'});
+    final row = await db.productById('p1');
+    expect(row!.stock, 32);
+    expect(row.unitsPerBox, 12);
+    await w.engine.dispose();
+  });
+
   test('a blocked entry does not strand stock adjustments behind it', () async {
     // The sale is 403-blocked (never dead-letters by design). Before the fix
     // drain() broke on it and every later adjustment sat in the queue forever.

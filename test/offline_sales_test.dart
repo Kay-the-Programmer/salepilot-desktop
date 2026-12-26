@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:salepilot_desktop/data/models/user.dart';
 import 'package:salepilot_desktop/data/api/api_client.dart';
 import 'package:salepilot_desktop/data/db/app_database.dart';
 import 'package:salepilot_desktop/data/models/sale.dart';
@@ -102,6 +103,39 @@ void main() {
     expect(result, PushResult.retryLater);
     expect(await db.deadLetterCount(), 0);
     expect(await db.pendingSyncCount(), 1);
+  });
+
+  test('a sale the server keeps refusing is set aside, and tried again at startup',
+      () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((req) async {
+      await req.drain<void>();
+      req.response
+        ..statusCode = 422
+        ..headers.contentType = ContentType.json
+        ..write('{"message":"A line is wrong"}');
+      await req.response.close();
+    });
+    final api = ApiClient(
+        baseUrl: 'http://127.0.0.1:${server.port}/api',
+        tokenProvider: () async => 't');
+    final repo = SalesRepository(
+        api: api, db: db, products: ProductsRepository(api: api, db: db));
+    await ringUpSale(repo);
+
+    var last = PushResult.retryLater;
+    for (var i = 0; i < 12 && last == PushResult.retryLater; i++) {
+      final entry = (await db.dueSyncEntries(now: 1 << 62)).single;
+      last = await repo.pushQueueEntry(entry);
+    }
+    expect(last, PushResult.deadLettered);
+    expect(await db.deadLetterCount(), 1);
+    expect(await db.unsyncedSales(), hasLength(1), reason: 'never dropped');
+
+    await repo.recoverUnsyncedSales();
+    expect(await db.deadLetterCount(), 0);
+    expect(await db.dueSyncEntries(now: 1 << 62), hasLength(1));
   });
 
   test('a sale whose queue entry was lost is rebuilt at startup', () async {
@@ -324,4 +358,48 @@ void main() {
     expect(await db.strugglingEntryCount(), 1);
     expect(await db.deadLetterCount(), 0);
   });
+
+  test('a sale too old for a cashier is parked with a reason, not retried', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((r) async {
+      await r.drain<void>();
+      r.response
+        ..statusCode = 403
+        ..headers.contentType = ContentType.json
+        ..write('{"message":"too old","code":"BACKDATE_NEEDS_MANAGER"}');
+      await r.response.close();
+    });
+    final api = ApiClient(
+        baseUrl: 'http://127.0.0.1:${server.port}/api',
+        tokenProvider: () async => 't');
+    final repo = SalesRepository(
+        api: api, db: db, products: ProductsRepository(api: api, db: db));
+    await ringUpSale(repo);
+    final entry = (await db.dueSyncEntries(now: 1 << 62)).single;
+    expect(await repo.pushQueueEntry(entry), PushResult.deadLettered);
+    expect(await db.deadLetterCount(), 1);
+
+    // A manager signs in and presses Retry: it goes back in the queue.
+    await db.retryDeadLetters();
+    expect(await db.dueSyncEntries(now: 1 << 62), hasLength(1));
+  });
+
+  test('a sale carries the note of the cashier who made it', () {
+    final sale = offlineRepo().buildSale(
+      cart: const [],
+      subtotal: 1,
+      tax: 0,
+      discount: 0,
+      total: 1,
+      amountPaid: 1,
+      paymentStatus: 'paid',
+      soldBy: 'note-of-mary',
+    );
+    expect(sale.toJson()['soldBy'], 'note-of-mary');
+    final user = AppUser.fromJson(
+        {'id': 'u', 'name': 'Mary', 'sold_by_token': 'note-of-mary'});
+    expect(AppUser.fromJson(user.toJson()).soldByToken, 'note-of-mary');
+  });
+
 }

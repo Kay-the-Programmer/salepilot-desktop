@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/theme.dart';
 import '../../data/models/app_notification.dart';
 import 'notifications_controller.dart';
+import '../../shared/app_ui.dart';
 
 /// Bell button for the POS top bar: unread badge + anchored notifications
 /// panel. Self-contained ConsumerWidget so the (stateless) top bar can embed
@@ -30,7 +32,7 @@ class NotificationsBell extends ConsumerWidget {
       icon: Stack(
         clipBehavior: Clip.none,
         children: [
-          const Icon(Icons.notifications_outlined),
+          const Icon(Symbols.notifications_rounded),
           if (unread > 0)
             Positioned(
               top: -4,
@@ -47,8 +49,8 @@ class NotificationsBell extends ConsumerWidget {
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                     height: 1.2,
                   ),
                 ),
@@ -73,9 +75,9 @@ class _NotificationsPanel extends ConsumerWidget {
       child: Padding(
         padding: const EdgeInsets.only(top: 76, right: AppTokens.s4),
         child: Material(
-          elevation: 8,
+          elevation: 2,
           color: scheme.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppTokens.radiusXl),
           clipBehavior: Clip.antiAlias,
           child: SizedBox(
             width: 400,
@@ -92,7 +94,7 @@ class _NotificationsPanel extends ConsumerWidget {
                       children: [
                         const Text(
                           'Notifications',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
                         ),
                         const Spacer(),
                         if (state.unreadCount > 0)
@@ -105,12 +107,11 @@ class _NotificationsPanel extends ConsumerWidget {
                         IconButton(
                           tooltip: 'Close',
                           onPressed: () => Navigator.of(context).pop(),
-                          icon: const Icon(Icons.close, size: 18),
+                          icon: const Icon(Symbols.close_rounded),
                         ),
                       ],
                     ),
                   ),
-                  Divider(height: 1, color: scheme.outlineVariant),
                   Flexible(
                     child: !state.loadedOnce
                         ? const Padding(
@@ -124,34 +125,16 @@ class _NotificationsPanel extends ConsumerWidget {
                             ),
                           )
                         : state.notifications.isEmpty
-                            ? Padding(
-                                padding: const EdgeInsets.all(AppTokens.s6),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.notifications_off_outlined,
-                                        size: 36, color: scheme.onSurfaceVariant),
-                                    const SizedBox(height: AppTokens.s2),
-                                    Text(
-                                      'No notifications yet',
-                                      style: TextStyle(
-                                        color: scheme.onSurfaceVariant,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                            ? const EmptyState(
+                                icon: Symbols.notifications_rounded,
+                                title: 'No notifications yet',
                               )
                             : ListView.separated(
                                 shrinkWrap: true,
                                 padding: const EdgeInsets.symmetric(
                                     vertical: AppTokens.s1),
                                 itemCount: state.notifications.length,
-                                separatorBuilder: (_, _) => Divider(
-                                    height: 1,
-                                    indent: AppTokens.s4,
-                                    color: scheme.outlineVariant
-                                        .withValues(alpha: 0.5)),
+                                separatorBuilder: (_, _) => const SizedBox.shrink(),
                                 itemBuilder: (context, i) => _NotificationTile(
                                     notification: state.notifications[i]),
                               ),
@@ -190,8 +173,8 @@ class _NotificationTile extends ConsumerWidget {
           children: [
             Icon(
               priority
-                  ? Icons.campaign_outlined
-                  : Icons.notifications_outlined,
+                  ? Symbols.campaign_rounded
+                  : Symbols.notifications_rounded,
               size: 20,
               color: priority
                   ? scheme.error
@@ -210,9 +193,9 @@ class _NotificationTile extends ConsumerWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: 14,
                             fontWeight:
-                                n.isRead ? FontWeight.w600 : FontWeight.w800,
+                                n.isRead ? FontWeight.w600 : FontWeight.w700,
                           ),
                         ),
                       ),
@@ -220,7 +203,7 @@ class _NotificationTile extends ConsumerWidget {
                       Text(
                         _relativeTime(n.createdAt),
                         style: TextStyle(
-                            fontSize: 11, color: scheme.onSurfaceVariant),
+                            fontSize: 12, color: scheme.onSurfaceVariant),
                       ),
                     ],
                   ),
@@ -230,7 +213,7 @@ class _NotificationTile extends ConsumerWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 13,
                       color: scheme.onSurfaceVariant,
                       height: 1.35,
                     ),

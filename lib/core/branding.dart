@@ -62,7 +62,7 @@ class SalePilotLogo extends StatelessWidget {
                 'SalePilot',
                 style: TextStyle(
                   fontSize: 16,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                   letterSpacing: -0.3,
                 ),
               ),
@@ -111,7 +111,7 @@ class _GradientFallback extends StatelessWidget {
         style: TextStyle(
           color: Colors.white,
           fontSize: size * 0.35,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
           letterSpacing: 0.5,
         ),
       ),

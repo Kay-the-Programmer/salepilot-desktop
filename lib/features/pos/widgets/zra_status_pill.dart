@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../app_providers.dart';
 import '../../../core/theme.dart';
 import '../../../data/services/zra_bridge.dart';
+import '../../../shared/app_ui.dart';
 
 /// ZRA's standing on the top bar, and nothing when there is nothing to say.
 ///
@@ -40,7 +42,6 @@ class ZraStatusPill extends ConsumerWidget {
               decoration: BoxDecoration(
                 color: config.bg,
                 borderRadius: BorderRadius.circular(AppTokens.radiusXl),
-                border: Border.all(color: config.fg.withValues(alpha: 0.25)),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -62,8 +63,7 @@ class ZraStatusPill extends ConsumerWidget {
                     style: TextStyle(
                       color: config.fg,
                       fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.2,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
@@ -82,17 +82,17 @@ class ZraStatusPill extends ConsumerWidget {
         return _PillConfig(
           bg: scheme.error.withValues(alpha: 0.14),
           fg: scheme.error,
-          icon: Icons.gpp_maybe_outlined,
+          icon: Symbols.gpp_maybe_rounded,
           label: 'ZRA · ${s.rejected} refused',
           tooltip: 'ZRA refused ${s.rejected} invoice'
               '${s.rejected == 1 ? '' : 's'}. They will not be sent again on '
-              'their own — click to see what to do.',
+              'their own. Click to see what to do.',
         );
       case ZraPhase.unreachable:
         return _PillConfig(
           bg: scheme.error.withValues(alpha: 0.12),
           fg: scheme.error,
-          icon: Icons.link_off,
+          icon: Symbols.link_off_rounded,
           label: 'ZRA offline${s.waiting > 0 ? ' · ${s.waiting}' : ''}',
           tooltip: s.lastError ??
               'The Smart Invoice device on this computer is not answering.',
@@ -101,7 +101,7 @@ class ZraStatusPill extends ConsumerWidget {
         return _PillConfig(
           bg: scheme.primary.withValues(alpha: 0.10),
           fg: scheme.primary,
-          icon: Icons.verified_outlined,
+          icon: Symbols.verified_rounded,
           label: 'Filing with ZRA',
           tooltip: 'Sending invoices to ZRA.',
         );
@@ -111,7 +111,7 @@ class ZraStatusPill extends ConsumerWidget {
         return _PillConfig(
           bg: scheme.surfaceContainerHighest,
           fg: scheme.onSurfaceVariant,
-          icon: Icons.verified_outlined,
+          icon: Symbols.verified_rounded,
           label: s.waiting > 0 ? 'ZRA · ${s.waiting} waiting' : 'ZRA on',
           tooltip: 'Invoices are filed by the till that has the Smart Invoice '
               'device. Click if that is this computer.',
@@ -120,8 +120,8 @@ class ZraStatusPill extends ConsumerWidget {
       case ZraPhase.off:
         return _PillConfig(
           bg: AppTokens.brandSuccess.withValues(alpha: 0.12),
-          fg: AppTokens.brandSuccess,
-          icon: Icons.verified_outlined,
+          fg: StatusChip.readable(AppTokens.brandSuccess, scheme.brightness),
+          icon: Symbols.verified_rounded,
           label: s.waiting > 0 ? 'ZRA · ${s.waiting} waiting' : 'ZRA filed',
           tooltip: 'Every sale has been filed with ZRA.',
         );
@@ -168,8 +168,8 @@ class ZraStatusDialog extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(10),
+                color: scheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(AppTokens.radiusMd),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -177,7 +177,7 @@ class ZraStatusDialog extends ConsumerWidget {
                   Row(
                     children: [
                       Icon(
-                        status.isFiscalDevice ? Icons.print_outlined : Icons.devices_other,
+                        status.isFiscalDevice ? Symbols.print_rounded : Symbols.devices_other_rounded,
                         size: 18,
                         color: scheme.onSurfaceVariant,
                       ),
@@ -189,7 +189,7 @@ class ZraStatusDialog extends ConsumerWidget {
                                   'so this till files the shop’s invoices.'
                               : 'The Smart Invoice device is not on this '
                                   'computer. Another till files the invoices.',
-                          style: const TextStyle(fontSize: 12.5, height: 1.4),
+                          style: const TextStyle(fontSize: 14, height: 1.4),
                         ),
                       ),
                     ],
@@ -198,10 +198,10 @@ class ZraStatusDialog extends ConsumerWidget {
                   Text(
                     'ZRA’s Smart Invoice device is a program installed on '
                     'one computer in the shop. Only that computer can send '
-                    'invoices to ZRA. Every sale is kept and filed in turn — '
+                    'invoices to ZRA. Every sale is kept and filed in turn: '
                     'nothing is lost while it waits.',
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 13,
                       height: 1.45,
                       color: scheme.onSurfaceVariant,
                     ),
@@ -211,7 +211,7 @@ class ZraStatusDialog extends ConsumerWidget {
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(
                       icon: Icon(
-                        status.isFiscalDevice ? Icons.cancel_outlined : Icons.check_circle_outline,
+                        status.isFiscalDevice ? Symbols.cancel_rounded : Symbols.check_circle_rounded,
                         size: 16,
                       ),
                       label: Text(
@@ -272,7 +272,7 @@ class _Line extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: const TextStyle(fontSize: 13)),
-          Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+          Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
         ],
       ),
     );

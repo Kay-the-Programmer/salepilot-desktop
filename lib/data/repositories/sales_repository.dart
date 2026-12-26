@@ -67,10 +67,14 @@ class SalesRepository {
     List<Payment> payments = const [],
     String? tabLabel,
     String? overrideId,
+    String? soldBy,
+
+    /// When it was sold, for a sale typed up from an earlier day.
+    String? timestamp,
   }) {
     return Sale(
       transactionId: _uuid.v4(),
-      timestamp: DateTime.now().toUtc().toIso8601String(),
+      timestamp: timestamp ?? DateTime.now().toUtc().toIso8601String(),
       cart: cart,
       subtotal: subtotal,
       tax: tax,
@@ -88,6 +92,7 @@ class SalesRepository {
       payments: payments,
       tabLabel: tabLabel,
       overrideId: overrideId,
+      soldBy: soldBy,
     );
   }
 
@@ -172,6 +177,15 @@ class SalesRepository {
         );
         return PushResult.deadLettered;
       }
+      // Too old for a cashier to send. Trying again changes nothing until a
+      // manager is signed in, so it waits where it can be seen, with a retry.
+      if (bodyCode == 'BACKDATE_NEEDS_MANAGER') {
+        await db.markDeadLetter(
+          entry.id,
+          'More than 14 days old. A manager has to sign in and retry it.',
+        );
+        return PushResult.deadLettered;
+      }
       // 409 = server already has it; 404 on a DELETE = already gone. Both mean
       // server state already matches our intent → done.
       if (status == 409 || (status == 404 && method == 'DELETE')) {
@@ -211,10 +225,11 @@ class SalesRepository {
       // Access-blocked (401 auth / 402 paywall / 403 subscription / 429 rate
       // limit) retries indefinitely — it'll succeed once access is restored.
       // Genuinely transient errors (5xx / 408) give up after _maxRetries, except
-      // for money movements (see [_isMoneyMovement]).
+      // for money movements (see [_isMoneyMovement]), which are only parked when
+      // the server has flatly refused them that many times.
       final blocked = status == 401 || status == 402 || status == 403 || status == 429;
       return _backoff(entry, 'HTTP ${status ?? '-'}: ${e.message}',
-          allowDeadLetter: !blocked && !_isMoneyMovement(entry));
+          allowDeadLetter: !blocked && (permanent || !_isMoneyMovement(entry)));
     } catch (e) {
       // No HTTP status at all — the network or the host was unreachable. That is
       // the normal offline case, so it must never consume the retry budget:
@@ -225,7 +240,8 @@ class SalesRepository {
 
   /// Records of money that already changed hands: the customer has paid and
   /// walked away, and nothing on the device can re-create the transaction.
-  /// These are retried forever rather than parked — the server dedupes replays
+  /// These outlast any outage or server fault; only a write the server keeps
+  /// refusing is set aside, visibly, with a retry — the server dedupes replays
   /// by `X-Idempotency-Key`, and answers 409 for a transactionId it already
   /// has, so an endless retry can never double-record a sale.
   static bool _isMoneyMovement(SyncQueueRow entry) =>
@@ -244,6 +260,7 @@ class SalesRepository {
     try {
       recovered += await db.reviveParkedEntries('/sales');
       recovered += await db.reviveParkedEntries('/returns');
+      recovered += await db.reviveParkedEntries('/expenses');
 
       for (final sale in await db.unsyncedSales()) {
         if (await db.anyEntryForRefKey(sale.transactionId) != null) continue;
@@ -421,12 +438,12 @@ class SalesRepository {
         ));
       }
 
-      reconciled.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      reconciled.sort(_byDue);
       return ReceivablesResult(sales: await _withCustomerNames(reconciled), fromServer: true);
     } catch (e, st) {
       log.w('Receivables fetch failed; falling back to the local cache', error: e, stackTrace: st);
       final cached = await unpaidSales(limit: limit);
-      cached.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      cached.sort(_byDue);
       return ReceivablesResult(sales: await _withCustomerNames(cached), fromServer: false);
     }
   }
@@ -458,6 +475,20 @@ class SalesRepository {
         else
           s,
     ];
+  }
+
+  /// Whoever should have paid first on top. A sale with no due date counts as
+  /// due 30 days after it, the same as on the server.
+  static int _byDue(Sale a, Sale b) {
+    String key(Sale s) {
+      final due = s.dueDate;
+      if (due != null && due.length >= 10) return due.substring(0, 10);
+      final sold = DateTime.tryParse(s.timestamp)?.add(const Duration(days: 30));
+      return sold?.toIso8601String().substring(0, 10) ?? '9999';
+    }
+
+    final byDay = key(a).compareTo(key(b));
+    return byDay != 0 ? byDay : a.timestamp.compareTo(b.timestamp);
   }
 
   /// This till's copy of a sale, if it has one.
@@ -642,7 +673,7 @@ class SalesRepository {
       originalTotal: j['originalTotal'] == null
           ? null
           : _toDouble(j['originalTotal']),
-      taxBreakdown: _taxBreakdownFrom(j['taxBreakdown']),
+      taxBreakdown: taxBreakdownFrom(j['taxBreakdown']),
     );
   }
 
@@ -650,7 +681,7 @@ class SalesRepository {
   /// Absent on a sale raised before the field existed, and the refund rule
   /// falls back to the store's current rate — which is what the server does
   /// with the same row.
-  static List<SaleTaxRow>? _taxBreakdownFrom(Object? raw) {
+  static List<SaleTaxRow>? taxBreakdownFrom(Object? raw) {
     if (raw is! List || raw.isEmpty) return null;
     final rows = <SaleTaxRow>[];
     for (final entry in raw) {

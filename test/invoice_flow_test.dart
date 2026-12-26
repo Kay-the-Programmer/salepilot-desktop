@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import 'package:salepilot_desktop/data/models/customer.dart';
 import 'package:salepilot_desktop/data/models/product.dart';
@@ -71,7 +72,7 @@ void main() {
     return (container, confirmCalls);
   }
 
-  Finder invoiceButton() => find.byIcon(Icons.receipt_long_outlined);
+  Finder invoiceButton() => find.byIcon(Symbols.receipt_long_rounded);
 
   testWidgets('picking a customer runs straight on to the confirmation', (tester) async {
     // The bug: choosing a customer only set them on the cart and stopped, so

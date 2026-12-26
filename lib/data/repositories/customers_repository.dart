@@ -8,9 +8,13 @@ import '../models/customer.dart';
 const _uuid = Uuid();
 
 class CustomersRepository {
-  CustomersRepository({required this.api, required this.db});
+  CustomersRepository({required this.api, required this.db, this.viewer});
   final ApiClient api;
   final AppDatabase db;
+
+  /// Who is signed in, as user and role. Without it nothing is remembered about
+  /// versions and every pull downloads the list.
+  final String? Function()? viewer;
 
   Stream<List<Customer>> watchAll() => db.watchCustomers().map(
         (rows) => rows
@@ -21,6 +25,7 @@ class CustomersRepository {
                   phone: r.phone,
                   storeCredit: r.storeCredit,
                   accountBalance: r.accountBalance,
+                  isWholesale: r.isWholesale,
                 ))
             .toList(),
       );
@@ -33,6 +38,14 @@ class CustomersRepository {
   /// customer to the current sale immediately. The server reconciliation on
   /// the next pull will replace it with the canonical record (the local one
   /// remains harmless; sales just carry whichever ID they were tagged with).
+  /// Marks a customer as a wholesale buyer, or not. Owners only; the server
+  /// refuses anyone else. The local copy follows so the till prices at once.
+  Future<void> setWholesale(String id, bool isWholesale) async {
+    await api.put('/customers/$id', body: {'isWholesale': isWholesale});
+    await (db.update(db.customers)..where((c) => c.id.equals(id)))
+        .write(CustomersCompanion(isWholesale: Value(isWholesale)));
+  }
+
   Future<Customer> createCustomer({
     required String name,
     String? email,
@@ -77,20 +90,26 @@ class CustomersRepository {
   }
 
   /// Concurrent callers share one request (see ProductsRepository.pullFromServer).
-  Future<int> pullFromServer() {
+  Future<void> pullFromServer() {
     return _inFlight ??= _pull().whenComplete(() => _inFlight = null);
   }
 
-  Future<int>? _inFlight;
+  Future<void>? _inFlight;
 
-  Future<int> _pull() async {
-    final res = await api.get('/customers');
+  Future<void> _pull() async {
+    final asking = viewer?.call();
+    final answer = await api.getIfChanged(
+      '/customers',
+      version: await db.savedVersion('customers', asking),
+    );
+    if (answer.unchanged) return;
+    final res = answer.data;
     final list = res is List
         ? res
         : (res is Map && res['data'] is List)
             ? res['data'] as List
-            : const [];
-    final rows = list.map((j) {
+            : null;
+    final rows = (list ?? const []).map((j) {
       final c = Customer.fromJson(Map<String, dynamic>.from(j as Map));
       return CustomersCompanion.insert(
         id: c.id,
@@ -99,9 +118,14 @@ class CustomersRepository {
         phone: Value(c.phone),
         storeCredit: Value(c.storeCredit),
         accountBalance: Value(c.accountBalance),
+        isWholesale: Value(c.isWholesale),
       );
     }).toList();
-    await db.upsertCustomers(rows);
-    return rows.length;
+    await db.transaction(() async {
+      await db.upsertCustomers(rows);
+      // An answer that was not understood must not be remembered as the list.
+      await db.saveVersion('customers',
+          viewer: asking, version: list == null ? null : answer.version);
+    });
   }
 }

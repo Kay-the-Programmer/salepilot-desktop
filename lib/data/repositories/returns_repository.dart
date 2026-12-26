@@ -8,6 +8,7 @@ import '../db/app_database.dart';
 import '../models/return_record.dart';
 import '../models/sale.dart';
 import 'products_repository.dart';
+import 'sales_repository.dart';
 
 const _uuid = Uuid();
 
@@ -150,6 +151,12 @@ class ReturnsRepository {
       cashReceived: j['cashReceived'] == null ? null : td(j['cashReceived']),
       changeDue: j['changeDue'] == null ? null : td(j['changeDue']),
       payments: const [],
+      // What was charged and what has gone back. Without them a second return
+      // on a sale was quoted against the wrong figure.
+      deliveryFee: td(j['deliveryFee']),
+      totalRefunded: td(j['totalRefunded']),
+      originalTotal: j['originalTotal'] == null ? null : td(j['originalTotal']),
+      taxBreakdown: SalesRepository.taxBreakdownFrom(j['taxBreakdown']),
     );
   }
 }

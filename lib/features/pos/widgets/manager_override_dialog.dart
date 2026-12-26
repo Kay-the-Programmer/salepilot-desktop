@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../data/api/api_client.dart';
 import '../../../data/repositories/overrides_repository.dart';
+import '../../../shared/app_ui.dart';
 
 /// "Fetch a manager."
 ///
@@ -146,7 +147,7 @@ class _ManagerOverrideDialogState
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
+                color: scheme.surfaceContainerLow,
                 borderRadius: BorderRadius.circular(AppTokens.radiusMd),
               ),
               child: Row(
@@ -158,7 +159,7 @@ class _ManagerOverrideDialogState
                   ),
                   Text(
                     widget.amountLabel,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ],
               ),
@@ -209,11 +210,7 @@ class _ManagerOverrideDialogState
         FilledButton(
           onPressed: _busy ? null : _submit,
           child: _busy
-              ? const SizedBox(
-                  height: 16,
-                  width: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+              ? const BusyDot()
               : const Text('Approve'),
         ),
       ],

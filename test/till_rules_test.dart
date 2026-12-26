@@ -114,6 +114,45 @@ void main() {
       expect(body, {'name': 'Shop', 'businessTypes': ['cafe'], 'referralCode': 'AB12'});
     });
 
+    test('a payment the operator records reaches a cashier already signed in', () async {
+      Map<String, Object?> me(String status, int days) => {
+            'id': 'u', 'name': 'n', 'email': 'e', 'role': 'staff', 'currentStoreId': 's1',
+            'storeStatus': 'active', 'subscriptionStatus': status,
+            'subscriptionEndsAt': DateTime.now().add(Duration(days: days)).toIso8601String(),
+          };
+      final api = _Api({'/auth/login': {...me('trial', 2), 'token': 't'}});
+      final auth = AuthController(AuthRepository(api: api, store: _Store()));
+      await auth.login('e', 'pw');
+      expect(auth.state.session!.user.subscriptionStatus, 'trial');
+
+      api.replies['/auth/me'] = me('active', 32);
+      await auth.refreshSubscription();
+      expect(auth.state.session!.user.subscriptionStatus, 'active');
+
+      // Nothing new: the screens must not be rebuilt every minute.
+      final before = auth.state;
+      await auth.refreshSubscription();
+      expect(identical(auth.state, before), isTrue);
+
+      api.replies['/auth/me'] = {...me('active', 32), 'storeStatus': 'suspended'};
+      await auth.refreshSubscription();
+      expect(auth.state.session!.user.storeStatus, 'suspended');
+    });
+
+    test('an answer that arrives after signing out changes nothing', () async {
+      final store = _Store();
+      final api = _Api({
+        '/auth/login': {'id': 'u', 'role': 'staff', 'token': 't'},
+        '/auth/me': {'id': 'u', 'role': 'staff'},
+      });
+      final auth = AuthController(AuthRepository(api: api, store: store));
+      await auth.login('e', 'pw');
+      final late = auth.refreshSubscription();
+      auth.clear();
+      await late;
+      expect(auth.state.isAuthed, isFalse);
+    });
+
     test('a taken name is caught before anything is created', () async {
       final api = _Api({
         '/auth/login': {'id': 'u', 'role': 'staff', 'token': 't'},

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../core/theme.dart';
 import '../../../data/models/customer.dart';
@@ -39,6 +40,7 @@ class CartSidebar extends StatelessWidget {
     this.cashFocusNode,
     this.onSaveToBill,
     this.activeBillLabel,
+    this.onClear,
   });
 
   final StoreSettings settings;
@@ -61,35 +63,33 @@ class CartSidebar extends StatelessWidget {
   final VoidCallback? onSaveToBill;
   final String? activeBillLabel;
 
+  /// Empty the basket. The till passes its own, which also hands back any
+  /// table orders in it; on its own the sidebar just clears the cart.
+  final VoidCallback? onClear;
+
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
         // Leave at least a third of the column for the items themselves; the
         // checkout block scrolls within whatever is left.
-        final checkoutMax = constraints.maxHeight.isFinite
-            ? constraints.maxHeight * 0.62
-            : double.infinity;
+        final checkoutMax = constraints.maxHeight.isFinite ? constraints.maxHeight * 0.62 : double.infinity;
         return Column(
           children: [
-            _OrderHeader(onClose: onClose, customers: customers),
-            Divider(height: 1, color: scheme.outlineVariant),
+            _OrderHeader(onClose: onClose, onClear: onClear, customers: customers),
             CartPanel(settings: settings),
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: checkoutMax),
-              child: SingleChildScrollView(
-                child: CheckoutPanel(
-                  settings: settings,
-                  customers: customers,
-                  busy: busy,
-                  cashFocusNode: cashFocusNode,
-                  onHold: onHold,
-                  onInvoice: onInvoice,
-                  onCharge: onCharge,
-                  onSaveToBill: onSaveToBill,
-                  activeBillLabel: activeBillLabel,
-                ),
+              child: CheckoutPanel(
+                settings: settings,
+                customers: customers,
+                busy: busy,
+                cashFocusNode: cashFocusNode,
+                onHold: onHold,
+                onInvoice: onInvoice,
+                onCharge: onCharge,
+                onSaveToBill: onSaveToBill,
+                activeBillLabel: activeBillLabel,
               ),
             ),
           ],
@@ -120,46 +120,30 @@ class CartBar extends ConsumerWidget {
       child: SafeArea(
         top: false,
         child: Container(
-          height: 52,
-          padding: const EdgeInsets.symmetric(horizontal: AppTokens.s3),
+          height: 64,
+          padding: const EdgeInsets.symmetric(horizontal: AppTokens.s4),
           decoration: BoxDecoration(
             border: Border(top: BorderSide(color: scheme.outlineVariant)),
           ),
           child: Row(
             children: [
-              Icon(Icons.shopping_cart_outlined, size: 18, color: scheme.primary),
+              Icon(Symbols.shopping_cart_rounded, color: scheme.primary),
               const SizedBox(width: 6),
               Text(
                 count == count.roundToDouble() ? count.toInt().toString() : count.toStringAsFixed(2),
-                style: TextStyle(
-                  color: scheme.primary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                ),
+                style: TextStyle(color: scheme.primary, fontSize: 14, fontWeight: FontWeight.w600),
               ),
               const SizedBox(width: AppTokens.s2),
               Expanded(
                 child: Text(
                   formatCurrency(totals.total, settings),
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
               const SizedBox(width: AppTokens.s2),
-              SizedBox(
-                height: 36,
-                child: FilledButton(
-                  onPressed: onOpen,
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                  ),
-                  child: const Text('View cart', style: TextStyle(fontSize: 13)),
-                ),
-              ),
+              FilledButton(onPressed: onOpen, child: const Text('View cart')),
             ],
           ),
         ),
@@ -169,9 +153,10 @@ class CartBar extends ConsumerWidget {
 }
 
 class _OrderHeader extends ConsumerWidget {
-  const _OrderHeader({this.onClose, this.customers = const []});
+  const _OrderHeader({this.onClose, this.onClear, this.customers = const []});
 
   final VoidCallback? onClose;
+  final VoidCallback? onClear;
   final List<Customer> customers;
 
   @override
@@ -182,49 +167,41 @@ class _OrderHeader extends ConsumerWidget {
     final customer = cart.customer;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(AppTokens.s3, AppTokens.s2, AppTokens.s2, AppTokens.s2),
+      padding: const EdgeInsets.fromLTRB(AppTokens.s4, AppTokens.s2, AppTokens.s2, AppTokens.s1),
       child: Row(
         children: [
           if (onClose != null)
-            IconButton(
-              icon: const Icon(Icons.close_rounded, size: 18),
-              tooltip: 'Close cart',
-              onPressed: onClose,
-              visualDensity: VisualDensity.compact,
-            ),
-          Flexible(
-            child: Text(
-              'Current sale',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            IconButton(icon: const Icon(Symbols.close_rounded), tooltip: 'Close cart', onPressed: onClose),
+          // The title gives way first: the buttons beside it do things.
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    'Current sale',
+                    style: Theme.of(context).textTheme.titleMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (count > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: Text('$count', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 14)),
+                  ),
+              ],
             ),
           ),
-          const SizedBox(width: 6),
-          if (count > 0)
-            Text(
-              '· $count',
-              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12, fontWeight: FontWeight.w700),
-            ),
-          const Spacer(),
           // Who the sale is for. Labelled rather than a bare glyph: taking a
           // customer's name and number is a thing the cashier has to be able
           // to find, and it is the one way into Customers from the till.
-          Flexible(
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 150),
             child: TextButton.icon(
-              icon: Icon(
-                customer == null ? Icons.person_add_alt_1 : Icons.person,
-                size: 16,
-              ),
-              label: Text(
-                customer?.name ?? 'Customer',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+              icon: Icon(customer == null ? Symbols.person_add_rounded : Symbols.person_rounded, size: 20),
+              label: Text(customer?.name ?? 'Customer', maxLines: 1, overflow: TextOverflow.ellipsis),
               style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
                 foregroundColor: customer == null ? scheme.onSurfaceVariant : scheme.primary,
               ),
               onPressed: () => CustomerCaptureDialog.show(context, customers: customers),
@@ -232,11 +209,9 @@ class _OrderHeader extends ConsumerWidget {
           ),
           if (count > 0)
             IconButton(
-              icon: const Icon(Icons.delete_outline, size: 17),
+              icon: const Icon(Symbols.delete_rounded),
               tooltip: 'Clear cart',
-              visualDensity: VisualDensity.compact,
-              onPressed: () => ref.read(cartProvider.notifier).clear(),
-              color: scheme.error,
+              onPressed: onClear ?? () => ref.read(cartProvider.notifier).clear(),
             ),
         ],
       ),

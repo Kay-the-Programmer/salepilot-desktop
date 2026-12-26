@@ -12,10 +12,18 @@ const _uuid = Uuid();
 /// settings_kv key holding the timestamp of the last successful catalog pull.
 const kLastCatalogPullKey = 'sync:products:last_pull_at';
 
+/// The reason a delivery is sent with. The server books goods bought only for
+/// this exact text; anything else is recorded as stock that was found.
+const receivingStockReason = 'Receiving Stock';
+
 class ProductsRepository {
-  ProductsRepository({required this.api, required this.db});
+  ProductsRepository({required this.api, required this.db, this.viewer});
   final ApiClient api;
   final AppDatabase db;
+
+  /// Who is signed in, as user and role. Without it nothing is remembered about
+  /// versions and every pull downloads the list.
+  final String? Function()? viewer;
 
   Stream<List<Product>> watchActive() {
     return db.watchActiveProducts().map((rows) => rows.map(_toModel).toList());
@@ -42,7 +50,7 @@ class ProductsRepository {
   }
 
   /// Refresh the catalog from the server. Returns the number of products the
-  /// server sent.
+  /// server has. Nothing is downloaded when it still has what was saved here.
   ///
   /// Reconciling, not replacing: rows the server sent are upserted, rows it no
   /// longer has are removed, and anything with an un-pushed local change is left
@@ -66,8 +74,21 @@ class ProductsRepository {
     // books, but they are not stock: no shelf, nothing to count, no reorder
     // point. This app has no Rooms screen and cannot settle a stay, so they
     // would only ever be a confusing line in the stock list.
-    final res = await api.get('/products?excludeRoomNights=true');
-    final list = _requireList(res);
+    final asking = viewer?.call();
+    final res = await api.getIfChanged(
+      '/products?excludeRoomNights=true',
+      version: await db.savedVersion('products', asking),
+    );
+    final count = res.unchanged
+        ? await db.serverProductCount()
+        : await _saveCatalog(_requireList(res.data), asking, res.version);
+    await db.setSetting(kLastCatalogPullKey,
+        DateTime.now().toUtc().toIso8601String());
+    return count;
+  }
+
+  Future<int> _saveCatalog(List list, String? asking, String? version) =>
+      db.transaction(() async {
     // Locally-modified products are excluded from the write-back so an
     // optimistic edit isn't visibly reverted while its push is still queued.
     final pending = await db.pendingMutatedProductIds();
@@ -98,16 +119,19 @@ class ProductsRepository {
         trackStock: Value(p.trackStock),
         taxClass: Value(p.taxClass),
         itemKind: Value(p.itemKind),
+        wholesalePrice: Value(p.wholesalePrice),
+        priceTiersJson: Value(jsonEncode(p.priceTiers)),
+        sellPacksJson: Value(jsonEncode(p.sellPacks)),
       );
     }).toList();
-    await db.transaction(() async {
-      await db.upsertProducts(rows);
-      await db.deleteProductsAbsentFrom(serverIds, keepIds: pending);
-    });
-    await db.setSetting(kLastCatalogPullKey,
-        DateTime.now().toUtc().toIso8601String());
+    await db.upsertProducts(rows);
+    await db.deleteProductsAbsentFrom(serverIds, keepIds: pending);
+    // Rows were skipped, so this is not the whole of that version. If one of
+    // those edits is refused, only a full download puts the real figures back.
+    await db.saveVersion('products',
+        viewer: asking, version: pending.isEmpty ? version : null);
     return serverIds.length;
-  }
+  });
 
   /// When the catalog last came back from the server (ISO-8601 UTC), or null if
   /// it never has on this device.
@@ -342,6 +366,33 @@ class ProductsRepository {
     );
   }
 
+  /// Goods coming in. Sent as the amount that arrived, not a new total: a total
+  /// worked out here would undo sales another till made in the meantime, and
+  /// the books would record the wrong size of delivery. The queue's idempotency
+  /// key keeps a retry from adding it twice.
+  Future<void> receiveStock({
+    required String productId,
+    required double added,
+    String? note,
+  }) async {
+    final row = await db.productById(productId);
+    final previous = row?.stock ?? 0;
+    final next = previous + added;
+    await db.updateProductRow(productId, ProductsCompanion(stock: Value(next)));
+    await _logMovement(
+      productId: productId,
+      productName: row?.name ?? productId,
+      previous: previous,
+      next: next,
+      reason: (note == null || note.isEmpty) ? 'Received stock' : 'Received: $note',
+    );
+    await _enqueue(
+      '/products/$productId/stock',
+      'PATCH',
+      jsonEncode({'newQuantity': added, 'reason': receivingStockReason, 'mode': 'delta'}),
+    );
+  }
+
   /// Receive a shipment: add `boxesReceived * unitsPerBox` units, remember the
   /// box config for next time, and log the movement.
   Future<void> receiveShipment({
@@ -351,27 +402,17 @@ class ProductsRepository {
     double? boxCost,
     String? note,
   }) async {
-    final added = (boxesReceived * unitsPerBox).toDouble();
-    final newStock = product.stock + added;
     await db.updateProductRow(
       product.id,
       ProductsCompanion(
-        stock: Value(newStock),
         unitsPerBox: Value(unitsPerBox),
         boxCost: boxCost != null ? Value(boxCost) : const Value.absent(),
       ),
     );
-    await _logMovement(
+    await receiveStock(
       productId: product.id,
-      productName: product.name,
-      previous: product.stock,
-      next: newStock,
-      reason: (note == null || note.isEmpty) ? 'Received stock' : 'Received: $note',
-    );
-    await _enqueue(
-      '/products/${product.id}/stock',
-      'PATCH',
-      jsonEncode({'newQuantity': newStock, 'reason': 'Received stock', 'mode': 'absolute'}),
+      added: (boxesReceived * unitsPerBox).toDouble(),
+      note: note,
     );
   }
 
@@ -415,6 +456,9 @@ class ProductsRepository {
           trackStock: Value(p.trackStock),
         taxClass: Value(p.taxClass),
         itemKind: Value(p.itemKind),
+        wholesalePrice: Value(p.wholesalePrice),
+        priceTiersJson: Value(jsonEncode(p.priceTiers)),
+        sellPacksJson: Value(jsonEncode(p.sellPacks)),
         ),
       ]);
 
@@ -450,6 +494,9 @@ class ProductsRepository {
         taxClass: row.taxClass,
         itemKind: row.itemKind,
         updatedAt: row.updatedAt,
+        wholesalePrice: row.wholesalePrice,
+        priceTiers: Product.jsonRows(row.priceTiersJson),
+        sellPacks: Product.jsonRows(row.sellPacksJson),
       );
 
   static List<String> _decodeStringList(String json) {

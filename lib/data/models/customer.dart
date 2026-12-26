@@ -6,6 +6,7 @@ class Customer {
     this.phone,
     this.storeCredit = 0,
     this.accountBalance = 0,
+    this.isWholesale = false,
   });
 
   final String id;
@@ -14,6 +15,9 @@ class Customer {
   final String? phone;
   final double storeCredit;
   final double accountBalance;
+
+  /// Pays the wholesale price, in a shop that sells wholesale.
+  final bool isWholesale;
 
   static double _toDouble(dynamic v) {
     if (v == null) return 0;
@@ -28,6 +32,7 @@ class Customer {
         phone: json['phone']?.toString(),
         storeCredit: _toDouble(json['storeCredit']),
         accountBalance: _toDouble(json['accountBalance']),
+        isWholesale: (json['isWholesale'] ?? json['is_wholesale']) == true,
       );
 
   Map<String, dynamic> toJson() => {
@@ -37,5 +42,6 @@ class Customer {
         if (phone != null) 'phone': phone,
         'storeCredit': storeCredit,
         'accountBalance': accountBalance,
+        'isWholesale': isWholesale,
       };
 }

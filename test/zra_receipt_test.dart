@@ -44,6 +44,16 @@ void main() {
     expect(ZraReceipt.fromJson({'status': 'filed', 'rcptNo': 0}).isFiled, isFalse);
   });
 
+  test('prints the shop TPIN when it has one', () {
+    final out = String.fromCharCodes(buildReceiptEscPos(
+      sale,
+      StoreSettings.fromJson({'name': 'Test Store', 'tpin': '1001234567'}),
+      paperWidth: ReceiptPaperWidth.mm80,
+    ));
+    expect(out, contains('1001234567'));
+    expect(text(null), isNot(contains('TPIN')));
+  });
+
   test('no ZRA section for a shop that does not file', () {
     expect(text(null), isNot(contains('ZRA')));
   });

@@ -56,6 +56,15 @@ void main() {
       expect(s.isCashMethod(''), isFalse);
     });
 
+    test('"Mobile Cash" is mobile money, as the server books it', () {
+      final s = withMethods(const [PaymentMethod(id: 'm1', name: 'Mobile Cash'), PaymentMethod(id: 'm2', name: 'Zamtel')]);
+      expect(s.isCashMethod('Mobile Cash'), isFalse);
+      expect(s.isMobileMoneyMethod('Mobile Cash'), isTrue);
+      expect(s.isMobileMoneyMethod('Zamtel'), isTrue);
+      expect(s.isMobileMoneyMethod('Card'), isFalse);
+      expect(s.isMobileMoneyMethod(null), isFalse);
+    });
+
     test('an unknown tender is not treated as cash', () {
       final s = withMethods(const [PaymentMethod(id: 'airtel', name: 'AIRTEL')]);
       expect(s.isCashMethod('Card'), isFalse);

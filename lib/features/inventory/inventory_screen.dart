@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:printing/printing.dart';
 
 import '../../app_providers.dart';
-import '../../core/branding.dart';
 import '../../core/responsive.dart';
 import '../../core/theme.dart';
 import '../../data/models/product.dart';
@@ -23,14 +23,10 @@ import 'widgets/product_picker_dialog.dart';
 import 'widgets/receive_shipment_dialog.dart';
 import 'widgets/stock_activity_dialog.dart';
 import 'widgets/stock_adjustment_dialog.dart';
+import '../../shared/app_ui.dart';
 
 class InventoryScreen extends ConsumerStatefulWidget {
-  const InventoryScreen({super.key, this.isHome = false});
-
-  /// True when this is the signed-in role's landing screen (an inventory
-  /// manager, who never sees the register). There is nothing to go back to, so
-  /// the back arrow becomes a sign-out and the account menu appears here.
-  final bool isHome;
+  const InventoryScreen({super.key});
 
   @override
   ConsumerState<InventoryScreen> createState() => _InventoryScreenState();
@@ -80,6 +76,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
     final products = ref.watch(filteredInventoryProvider);
     final stats = ref.watch(inventoryStatsProvider);
     final pending = ref.watch(pendingStockAdjustmentsProvider);
+    final failed = ref.watch(failedStockAdjustmentsProvider).valueOrNull ?? 0;
     final settings = ref.watch(posDataProvider).settings ?? StoreSettings();
     // On narrow windows the labelled CTAs would overflow the app bar, so
     // collapse them to icon buttons.
@@ -92,121 +89,67 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
     return Scaffold(
       backgroundColor: scheme.surface,
       appBar: AppBar(
-        leading: IconButton(
-          icon: Icon(widget.isHome ? Icons.logout : Icons.arrow_back_rounded),
-          onPressed: widget.isHome
-              ? () => ref.read(authStateProvider.notifier).logout()
-              : () => Navigator.of(context).pop(),
-          tooltip: widget.isHome ? 'Sign out' : 'Back to POS',
-        ),
-        titleSpacing: 0,
+        // Inside the sidebar shell there is nowhere to go back to: the
+        // sidebar is the way out. Pushed on its own, it keeps its back arrow.
+        automaticallyImplyLeading: false,
+        leading: Navigator.of(context).canPop()
+            ? IconButton(
+                icon: const Icon(Symbols.arrow_back_rounded),
+                onPressed: () => Navigator.of(context).pop(),
+                tooltip: 'Back',
+              )
+            : null,
+        titleSpacing: Navigator.of(context).canPop() ? 0 : AppTokens.s5,
         title: Row(
           children: [
-            const SalePilotLogo.icon(size: 26),
-            const SizedBox(width: AppTokens.s3),
             const Text('Stock'),
-            const SizedBox(width: AppTokens.s2),
-            // "Pending sync" pill — visible only when there are queued adjustments.
-            pending.when(
-              data: (count) => count > 0
-                  ? Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppTokens.brandWarning.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.cloud_sync_outlined,
-                            size: 12,
-                            color: AppTokens.brandWarning,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '$count to sync',
-                            style: const TextStyle(
-                              color: AppTokens.brandWarning,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-              loading: () => const SizedBox.shrink(),
-              error: (_, _) => const SizedBox.shrink(),
-            ),
-            // "Failed to sync" pill — dead-lettered adjustments would otherwise
-            // disappear silently (they're not counted as pending). Tap retries.
-            ref.watch(failedStockAdjustmentsProvider).maybeWhen(
-                  data: (failed) => failed > 0
-                      ? Padding(
-                          padding: const EdgeInsets.only(left: AppTokens.s2),
-                          child: InkWell(
-                            borderRadius:
-                                BorderRadius.circular(AppTokens.radiusSm),
-                            onTap: () => _retryFailedSync(context, ref, failed),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: scheme.error.withValues(alpha: 0.14),
-                                borderRadius:
-                                    BorderRadius.circular(AppTokens.radiusSm),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.cloud_off_rounded,
-                                      size: 12, color: scheme.error),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    '$failed failed to sync',
-                                    style: TextStyle(
-                                      color: scheme.error,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        )
-                      : const SizedBox.shrink(),
-                  orElse: () => const SizedBox.shrink(),
+            const SizedBox(width: AppTokens.s3),
+            // Changes saved here that the server does not have yet. Shown only
+            // when there are some.
+            if ((pending.valueOrNull ?? 0) > 0)
+              Flexible(
+                child: StatusChip(
+                  '${pending.valueOrNull} to sync',
+                  icon: Symbols.cloud_sync_rounded,
+                  color: AppTokens.brandWarning,
                 ),
+              ),
+            // Changes the server refused. They are not counted as waiting, so
+            // without this they would vanish silently. Tap to retry.
+            if (failed > 0)
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: AppTokens.s2),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(AppTokens.radiusFull),
+                    onTap: () => _retryFailedSync(context, ref, failed),
+                    child: StatusChip(
+                      '$failed failed to sync',
+                      icon: Symbols.cloud_off_rounded,
+                      color: scheme.error,
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.history_rounded),
+            icon: const Icon(Symbols.history_rounded),
             tooltip: 'Stock activity',
             onPressed: () => StockActivityDialog.show(context),
           ),
           IconButton(
             icon: _refreshing
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh_rounded),
+                ? const BusyDot(size: 18)
+                : const Icon(Symbols.refresh_rounded),
             tooltip: 'Refresh from server',
             onPressed: _refreshing ? null : _refreshFromServer,
           ),
           // Secondary actions overflow — keeps the app bar uncluttered as
           // the feature surface grows. Stock take has its own entry here.
           PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert_rounded),
+            icon: const Icon(Symbols.more_vert_rounded),
             tooltip: 'More actions',
             onSelected: (v) {
               if (v == 'stock-take') {
@@ -223,56 +166,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
             },
             itemBuilder: (_) => [
               // A stock take rewrites stock levels, so it is `inventory:manage`.
-              if (canManage)
-                const PopupMenuItem(
-                  value: 'stock-take',
-                  height: 40,
-                  child: Row(
-                    children: [
-                      Icon(Icons.checklist_rounded, size: 16),
-                      SizedBox(width: 10),
-                      Text(
-                        // Matches the web Inventory Manager's "Stock Takes" nav.
-                        'Stock takes',
-                        style:
-                            TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                      ),
-                    ],
-                  ),
-                ),
-              const PopupMenuItem(
-                value: 'low-stock-pdf',
-                height: 40,
-                child: Row(
-                  children: [
-                    Icon(Icons.picture_as_pdf_outlined, size: 16),
-                    SizedBox(width: 10),
-                    Text(
-                      'Low-stock report (PDF)',
-                      style:
-                          TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                    ),
-                  ],
-                ),
-              ),
-              // An inventory manager lands here rather than on the till, so the
-              // guide has to be reachable from this screen too — otherwise the
-              // only way to it is through a register they cannot use.
-              const PopupMenuItem(
-                value: 'guide',
-                height: 40,
-                child: Row(
-                  children: [
-                    Icon(Icons.menu_book_outlined, size: 16),
-                    SizedBox(width: 10),
-                    Text(
-                      'User guide',
-                      style:
-                          TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                    ),
-                  ],
-                ),
-              ),
+              if (canManage) menuItem('stock-take', Symbols.checklist_rounded, 'Stock takes'),
+              menuItem('low-stock-pdf', Symbols.picture_as_pdf_rounded, 'Low-stock report (PDF)'),
+              menuItem('guide', Symbols.menu_book_rounded, 'User guide'),
             ],
           ),
           const SizedBox(width: AppTokens.s2),
@@ -280,23 +176,16 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
           // Collapses to an icon button on narrow windows.
           if (canManage && compactBar)
             IconButton(
-              icon: const Icon(Icons.inbox_outlined),
+              icon: const Icon(Symbols.move_to_inbox_rounded),
               tooltip: 'Receive stock',
-              color: AppTokens.brandSuccess,
               onPressed: () => _openReceiveFlow(context),
             )
           else if (canManage)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 0),
               child: OutlinedButton.icon(
-                icon: const Icon(Icons.inbox_outlined, size: 18),
+                icon: const Icon(Symbols.move_to_inbox_rounded, size: 18),
                 label: const Text('Receive stock'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppTokens.brandSuccess,
-                  side: BorderSide(
-                    color: AppTokens.brandSuccess.withValues(alpha: 0.5),
-                  ),
-                ),
                 onPressed: () => _openReceiveFlow(context),
               ),
             ),
@@ -304,7 +193,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
           // Primary CTA — also collapses to a filled icon button when narrow.
           if (canManage && compactBar)
             IconButton.filled(
-              icon: const Icon(Icons.add_rounded),
+              icon: Icon(Symbols.add_rounded, color: Theme.of(context).colorScheme.onPrimary),
               tooltip: 'New product',
               onPressed: () => ProductCreateDialog.show(context),
             )
@@ -312,7 +201,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 0),
               child: FilledButton.icon(
-                icon: const Icon(Icons.add_rounded, size: 18),
+                icon: const Icon(Symbols.add_rounded, size: 18),
                 label: const Text('New product'),
                 onPressed: () => ProductCreateDialog.show(context),
               ),
@@ -322,46 +211,42 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
       ),
       body: Column(
         children: [
-          // Top stats row — bento dashboard summary
+          // The three figures double as the way into the list they count.
           Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppTokens.s5, AppTokens.s5, AppTokens.s5, AppTokens.s3,
-            ),
-            child: stats.when(
-              data: (s) => _StatsRow(stats: s, settings: settings),
-              loading: () => const _StatsRowSkeleton(),
-              error: (e, _) => _StatsErrorRow(error: e.toString()),
+            padding: const EdgeInsets.fromLTRB(AppTokens.s5, AppTokens.s2, AppTokens.s5, AppTokens.s4),
+            child: _StatsRow(
+              stats: stats.valueOrNull,
+              onPick: ref.read(inventoryControllerProvider.notifier).setFilter,
             ),
           ),
-          // Search + filter row — stacks on narrow windows so the filter
-          // segments never collide with the search field.
+          // Stacks on narrow windows so the filter never squeezes the search.
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppTokens.s5),
             child: Builder(builder: (context) {
-              final filterChips = _FilterChips(
-                selected: filter,
-                onChange: (f) =>
-                    ref.read(inventoryControllerProvider.notifier).setFilter(f),
+              final search = AppSearchField(
+                controller: _searchCtrl,
+                hint: 'Search by name, SKU, barcode or brand',
+                onChanged: ref.read(inventoryControllerProvider.notifier).setQuery,
+              );
+              final filters = FilterPills<StockFilter>(
+                options: const {
+                  StockFilter.all: 'All',
+                  StockFilter.inStock: 'In stock',
+                  StockFilter.lowStock: 'Low',
+                  StockFilter.outOfStock: 'Out',
+                  StockFilter.archived: 'Archived',
+                },
+                value: filter,
+                onChanged: ref.read(inventoryControllerProvider.notifier).setFilter,
               );
               if (compactBar) {
                 return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _searchField(scheme),
-                    const SizedBox(height: AppTokens.s2),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: filterChips,
-                    ),
-                  ],
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [search, const SizedBox(height: AppTokens.s2), filters],
                 );
               }
               return Row(
-                children: [
-                  Expanded(child: _searchField(scheme)),
-                  const SizedBox(width: AppTokens.s3),
-                  filterChips,
-                ],
+                children: [Expanded(child: search), const SizedBox(width: AppTokens.s3), filters],
               );
             }),
           ),
@@ -369,15 +254,17 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
           Expanded(
             child: products.when(
               data: (list) => list.isEmpty
-                  ? _EmptyState(filter: filter)
+                  ? _EmptyState(
+                      filter: filter,
+                      searching: ref.watch(inventoryControllerProvider.select((s) => s.query.trim().isNotEmpty)),
+                    )
                   : _ProductList(products: list, settings: settings),
               loading: () =>
                   const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(
-                child: Text(
-                  'Error: $e',
-                  style: TextStyle(color: scheme.error),
-                ),
+              error: (e, _) => EmptyState(
+                icon: Symbols.error_rounded,
+                title: 'Could not open your stock list',
+                message: '$e',
               ),
             ),
           ),
@@ -472,211 +359,43 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
     );
   }
 
-  Widget _searchField(ColorScheme scheme) {
-    return SizedBox(
-      height: 44,
-      child: TextField(
-        controller: _searchCtrl,
-        textAlignVertical: TextAlignVertical.center,
-        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-        decoration: InputDecoration(
-          hintText: 'Search by name, SKU, barcode or brand…',
-          prefixIcon: Icon(
-            Icons.search_rounded,
-            size: 18,
-            color: scheme.onSurfaceVariant,
-          ),
-          prefixIconConstraints:
-              const BoxConstraints(minWidth: 40, minHeight: 40),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
-        ),
-        onChanged: (v) =>
-            ref.read(inventoryControllerProvider.notifier).setQuery(v),
-      ),
-    );
-  }
+
 }
 
-// ───────────────────────────────────────────────────────────────────────
-// Stats row
-// ───────────────────────────────────────────────────────────────────────
+/// How much there is, and how much of it needs buying. Stock value at cost and
+/// expected sales value are deliberately NOT shown: the desktop app runs on the
+/// shop floor, where whoever is standing at the counter can read the screen, and
+/// what the store paid for its stock is not their business. Both figures are on
+/// the web, which is where an owner looks at them.
 class _StatsRow extends StatelessWidget {
-  const _StatsRow({required this.stats, required this.settings});
-  final InventoryStats stats;
-  final StoreSettings settings;
+  const _StatsRow({required this.stats, required this.onPick});
+
+  /// Null while the first count is still running.
+  final InventoryStats? stats;
+  final ValueChanged<StockFilter> onPick;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final s = stats;
+    final low = s?.lowStock ?? 0;
+    final out = s?.outOfStock ?? 0;
     return ResponsiveCardGrid(
+      columnsForWidth: (_) => 3,
       children: [
-        _StatCard(
-          label: 'TOTAL ITEMS',
-          value: '${stats.total}',
-          icon: Icons.inventory_2_outlined,
-          color: scheme.primary,
+        StatTile(label: 'Products', value: s == null ? '–' : '${s.total}', onTap: () => onPick(StockFilter.all)),
+        StatTile(
+          label: 'Low stock',
+          value: s == null ? '–' : '$low',
+          alert: low > 0 ? AppTokens.brandWarning : null,
+          onTap: () => onPick(StockFilter.lowStock),
         ),
-        _StatCard(
-          label: 'LOW STOCK',
-          value: '${stats.lowStock}',
-          icon: Icons.warning_amber_rounded,
-          color: AppTokens.brandWarning,
-          highlight: stats.lowStock > 0,
+        StatTile(
+          label: 'Out of stock',
+          value: s == null ? '–' : '$out',
+          alert: out > 0 ? AppTokens.brandDanger : null,
+          onTap: () => onPick(StockFilter.outOfStock),
         ),
-        _StatCard(
-          label: 'OUT OF STOCK',
-          value: '${stats.outOfStock}',
-          icon: Icons.do_not_disturb_on_outlined,
-          color: AppTokens.brandDanger,
-          highlight: stats.outOfStock > 0,
-        ),
-        // Stock value at cost and expected sales value are deliberately NOT
-        // shown here. The desktop app runs on the shop floor, where the screen
-        // is visible to whoever is standing at the counter — customers
-        // included — and what the store paid for its stock is not their
-        // business. Both figures remain on the web Inventory dashboard, which
-        // is where an owner looks at them.
       ],
-    );
-  }
-}
-
-class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.color,
-    this.highlight = false,
-  });
-
-  final String label;
-  final String value;
-  final IconData icon;
-  final Color color;
-  final bool highlight;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(AppTokens.s4),
-      decoration: BoxDecoration(
-        color: highlight
-            ? color.withValues(alpha: 0.06)
-            : scheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-        border: Border.all(
-          color: highlight
-              ? color.withValues(alpha: 0.25)
-              : scheme.outlineVariant,
-        ),
-        boxShadow: AppTokens.shadowSm(),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-                ),
-                child: Icon(icon, size: 16, color: color),
-              ),
-              const Spacer(),
-            ],
-          ),
-          const SizedBox(height: AppTokens.s3),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.5,
-              color: highlight ? color : scheme.onSurface,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatsRowSkeleton extends StatelessWidget {
-  const _StatsRowSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return SizedBox(
-      height: 100,
-      child: Row(
-        children: List.generate(
-          4,
-          (i) => Expanded(
-            child: Container(
-              margin: EdgeInsets.only(right: i == 3 ? 0 : AppTokens.s3),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StatsErrorRow extends StatelessWidget {
-  const _StatsErrorRow({required this.error});
-  final String error;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(height: 100, child: Center(child: Text(error)));
-  }
-}
-
-// ───────────────────────────────────────────────────────────────────────
-// Filter chips
-// ───────────────────────────────────────────────────────────────────────
-class _FilterChips extends StatelessWidget {
-  const _FilterChips({required this.selected, required this.onChange});
-  final StockFilter selected;
-  final ValueChanged<StockFilter> onChange;
-
-  @override
-  Widget build(BuildContext context) {
-    return SegmentedButton<StockFilter>(
-      showSelectedIcon: false,
-      style: ButtonStyle(
-        visualDensity: VisualDensity.compact,
-      ),
-      segments: const [
-        ButtonSegment(value: StockFilter.all, label: Text('All')),
-        ButtonSegment(value: StockFilter.inStock, label: Text('In stock')),
-        ButtonSegment(value: StockFilter.lowStock, label: Text('Low')),
-        ButtonSegment(value: StockFilter.outOfStock, label: Text('Out')),
-        ButtonSegment(value: StockFilter.archived, label: Text('Archived')),
-      ],
-      selected: {selected},
-      onSelectionChanged: (s) => onChange(s.first),
     );
   }
 }
@@ -700,7 +419,7 @@ class _ProductList extends ConsumerWidget {
         AppTokens.s5, 0, AppTokens.s5, AppTokens.s5,
       ),
       itemCount: products.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 6),
+      separatorBuilder: (_, _) => const SizedBox.shrink(),
       itemBuilder: (_, i) {
         final p = products[i];
         return Consumer(
@@ -783,7 +502,10 @@ class _ProductList extends ConsumerWidget {
   }
 }
 
-class _ProductRow extends StatefulWidget {
+/// One product. Tapping it corrects the count, the commonest reason to be
+/// here; the pencil edits it; everything else is under the three dots. All of
+/// it is always on show, because a touch till has no pointer to hover with.
+class _ProductRow extends StatelessWidget {
   const _ProductRow({
     required this.product,
     required this.settings,
@@ -809,543 +531,128 @@ class _ProductRow extends StatefulWidget {
   final VoidCallback onDelete;
 
   @override
-  State<_ProductRow> createState() => _ProductRowState();
-}
-
-class _ProductRowState extends State<_ProductRow> {
-  bool _hover = false;
-
-  @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final p = widget.product;
+    final p = product;
     final archived = !p.isActive;
-    final outOfStock = p.stock <= 0;
-    final lowStock = !archived &&
-        !outOfStock &&
-        isLow(
-          stock: p.stock,
-          reorderPoint: p.reorderPoint,
-          storeThreshold: widget.settings.lowStockThreshold,
-        );
+    final counted = p.trackStock;
+    final out = counted && p.stock <= 0;
+    final low = counted &&
+        !out &&
+        isLow(stock: p.stock, reorderPoint: p.reorderPoint, storeThreshold: settings.lowStockThreshold);
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: Opacity(
-        // Archived rows are visually de-emphasized — still tappable so the
-        // user can restore them.
-        opacity: archived ? 0.6 : 1.0,
-        child: AnimatedContainer(
-          duration: AppTokens.motionFast,
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-            border: Border.all(
-              color: _hover ? scheme.outline : scheme.outlineVariant,
-            ),
-            boxShadow: _hover ? AppTokens.shadowSm() : null,
-          ),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              // Archived products can't be sold or adjusted — the only
-              // useful row-tap is to restore them.
-              onTap: !widget.canManage
-                  ? widget.onViewHistory
-                  : (archived ? widget.onToggleArchive : widget.onAdjust),
-              borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-              child: Padding(
-                padding: const EdgeInsets.all(AppTokens.s3),
-                child: Row(
-                  children: [
-                  // Image / placeholder
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerLow,
-                      borderRadius:
-                          BorderRadius.circular(AppTokens.radiusSm),
-                    ),
-                    child: p.imageUrls.isNotEmpty
-                        ? ClipRRect(
-                            borderRadius: BorderRadius.circular(
-                              AppTokens.radiusSm,
-                            ),
-                            child: Image.network(
-                              p.imageUrls.first,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => Icon(
-                                Icons.image_not_supported_outlined,
-                                color: scheme.outline,
-                                size: 20,
-                              ),
-                            ),
-                          )
-                        : Icon(
-                            Icons.inventory_2_outlined,
-                            color: scheme.outline,
-                            size: 22,
-                          ),
-                  ),
-                  const SizedBox(width: AppTokens.s3),
-                  // Name + SKU
-                  Expanded(
-                    flex: 5,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          p.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
-                            letterSpacing: -0.1,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          p.sku,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: scheme.onSurfaceVariant,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w500,
-                            fontFamily: 'Consolas',
-                            fontFamilyFallback: const ['monospace'],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Price
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      formatCurrency(p.price, widget.settings),
-                      textAlign: TextAlign.end,
-                      style: TextStyle(
-                        color: scheme.onSurface,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                  // Stock + badge
-                  Expanded(
-                    flex: 3,
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: AppTokens.s2),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '${formatQuantity(p.stock, isWeighed: p.isWeighed)}${p.isWeighed ? ' kg' : ''}',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: outOfStock
-                                  ? AppTokens.brandDanger
-                                  : (lowStock
-                                      ? AppTokens.brandWarning
-                                      : scheme.onSurface),
-                              letterSpacing: -0.3,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures()
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          _stockBadge(
-                              scheme: scheme,
-                              outOfStock: outOfStock,
-                              lowStock: lowStock,
-                              reorderPoint: p.reorderPoint),
-                        ],
-                      ),
-                    ),
-                  ),
-                    const SizedBox(width: AppTokens.s2),
-                    // Action cluster. Edit pencil hover-revealed, Adjust
-                    // always-visible, kebab menu for less-frequent actions.
-                    _RowActions(
-                      hover: _hover,
-                      scheme: scheme,
-                      archived: archived,
-                      canManage: widget.canManage,
-                      onAdjust: widget.onAdjust,
-                      onEdit: widget.onEdit,
-                      onReceive: widget.onReceive,
-                      onViewHistory: widget.onViewHistory,
-                      onToggleArchive: widget.onToggleArchive,
-                      onDelete: widget.onDelete,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _stockBadge({
-    required ColorScheme scheme,
-    required bool outOfStock,
-    required bool lowStock,
-    double? reorderPoint,
-  }) {
-    if (outOfStock) {
-      return _badge(
-        'OUT OF STOCK',
-        AppTokens.brandDanger,
-        scheme,
-      );
-    }
-    if (lowStock) {
-      return _badge(
-        'LOW · Reorder at ${reorderPoint?.toStringAsFixed(0) ?? '?'}',
-        AppTokens.brandWarning,
-        scheme,
-      );
-    }
-    return Text(
-      'In stock',
-      style: TextStyle(
-        color: scheme.onSurfaceVariant,
-        fontSize: 11,
-        fontWeight: FontWeight.w500,
-      ),
-    );
-  }
-
-  Widget _badge(String text, Color color, ColorScheme scheme) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: color,
-          fontSize: 10,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.3,
-        ),
-      ),
-    );
-  }
-}
-
-// ───────────────────────────────────────────────────────────────────────
-// Row action cluster
-// ───────────────────────────────────────────────────────────────────────
-class _RowActions extends StatelessWidget {
-  const _RowActions({
-    required this.hover,
-    required this.scheme,
-    required this.archived,
-    required this.canManage,
-    required this.onAdjust,
-    required this.onEdit,
-    required this.onReceive,
-    required this.onViewHistory,
-    required this.onToggleArchive,
-    required this.onDelete,
-  });
-
-  final bool hover;
-  final ColorScheme scheme;
-  final bool archived;
-  final bool canManage;
-  final VoidCallback onAdjust;
-  final VoidCallback onEdit;
-  final VoidCallback onReceive;
-  final VoidCallback onViewHistory;
-  final VoidCallback onToggleArchive;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    // Read-only role: history is the only thing on offer. Edit, adjust,
-    // receive, archive and delete are all `inventory:manage`.
-    if (!canManage) {
-      return _iconBtn(
-        icon: Icons.history_rounded,
-        tooltip: 'View history',
-        onTap: onViewHistory,
-        highlight: hover,
-      );
-    }
-
-    // Archived: only the kebab menu is useful (to restore).
+    final Widget status;
     if (archived) {
-      return _archivedBadgeAndMenu();
+      status = const StatusChip('Archived');
+    } else if (!counted) {
+      status = const Text('Made to order');
+    } else if (out) {
+      status = const StatusChip('Out of stock', color: AppTokens.brandDanger);
+    } else {
+      final left = '${formatQuantity(p.stock, isWeighed: p.isWeighed)}${p.isWeighed ? ' kg' : ''} left';
+      status = low ? StatusChip(left, color: AppTokens.brandWarning) : Text(left);
     }
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // Edit — hover-revealed
-        AnimatedOpacity(
-          duration: AppTokens.motionFast,
-          opacity: hover ? 1 : 0,
-          child: IgnorePointer(
-            ignoring: !hover,
-            child: _iconBtn(
-              icon: Icons.edit_outlined,
-              tooltip: 'Edit product',
-              onTap: onEdit,
-            ),
-          ),
-        ),
-        const SizedBox(width: 2),
-        // Adjust stock — always visible
-        _iconBtn(
-          icon: Icons.tune_rounded,
-          tooltip: 'Adjust stock',
-          onTap: onAdjust,
-          highlight: hover,
-        ),
-        const SizedBox(width: 2),
-        // Kebab — secondary actions (archive, etc.)
-        _kebab(),
-      ],
-    );
-  }
-
-  /// Compact display for archived rows: a label badge + a restore action.
-  Widget _archivedBadgeAndMenu() {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-          ),
-          child: Text(
-            'ARCHIVED',
-            style: TextStyle(
-              color: scheme.onSurfaceVariant,
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.6,
-            ),
-          ),
-        ),
-        const SizedBox(width: 4),
-        _iconBtn(
-          icon: Icons.unarchive_outlined,
-          tooltip: 'Restore product',
-          onTap: onToggleArchive,
-          highlight: hover,
-        ),
-      ],
-    );
-  }
-
-  Widget _kebab() {
-    return PopupMenuButton<String>(
-      tooltip: 'More actions',
-      icon: Icon(Icons.more_vert_rounded, size: 18, color: scheme.onSurfaceVariant),
-      padding: EdgeInsets.zero,
-      iconSize: 18,
-      onSelected: (v) {
-        switch (v) {
-          case 'receive':
-            onReceive();
-          case 'history':
-            onViewHistory();
-          case 'archive':
-            onToggleArchive();
-          case 'delete':
-            onDelete();
-        }
-      },
-      itemBuilder: (_) => [
-        PopupMenuItem(
-          value: 'receive',
-          height: 40,
-          child: Row(
-            children: [
-              Icon(
-                Icons.inbox_outlined,
-                size: 16,
-                color: AppTokens.brandSuccess,
-              ),
-              const SizedBox(width: 10),
-              const Text(
-                'Receive stock',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-              ),
-            ],
-          ),
-        ),
-        const PopupMenuItem(
-          value: 'history',
-          height: 40,
-          child: Row(
-            children: [
-              Icon(Icons.history_rounded, size: 16),
-              SizedBox(width: 10),
-              Text(
-                'View history',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-              ),
-            ],
-          ),
-        ),
-        const PopupMenuDivider(),
-        PopupMenuItem(
-          value: 'archive',
-          height: 40,
-          child: Row(
-            children: [
-              Icon(
-                Icons.archive_outlined,
-                size: 16,
-                color: AppTokens.brandWarning,
-              ),
-              const SizedBox(width: 10),
-              const Text(
-                'Archive',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-              ),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'delete',
-          height: 40,
-          child: Row(
-            children: [
-              Icon(
-                Icons.delete_outline_rounded,
-                size: 16,
-                color: AppTokens.brandDanger,
-              ),
-              const SizedBox(width: 10),
-              Text(
-                'Delete',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: AppTokens.brandDanger,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _iconBtn({
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback onTap,
-    bool highlight = false,
-  }) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-        child: Container(
-          width: 32,
-          height: 32,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: highlight ? scheme.primary.withValues(alpha: 0.08) : null,
-            borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-          ),
-          child: Icon(
-            icon,
-            size: 16,
-            color: highlight ? scheme.primary : scheme.onSurfaceVariant,
-          ),
-        ),
+    return AppRow(
+      leading: RowTile(
+        icon: counted ? Symbols.inventory_2_rounded : Symbols.restaurant_rounded,
+        imageUrl: p.imageUrls.isEmpty ? null : p.imageUrls.first,
       ),
-    );
-  }
-}
-
-// ───────────────────────────────────────────────────────────────────────
-// Empty state
-// ───────────────────────────────────────────────────────────────────────
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.filter});
-  final StockFilter filter;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final (icon, title, hint) = switch (filter) {
-      StockFilter.outOfStock => (
-        Icons.celebration_outlined,
-        'No out-of-stock items',
-        'Everything in your catalog has stock.',
-      ),
-      StockFilter.lowStock => (
-        Icons.check_circle_outline_rounded,
-        'No low-stock items',
-        'All products are above their reorder point.',
-      ),
-      StockFilter.inStock => (
-        Icons.inventory_2_outlined,
-        'Nothing in stock',
-        'Add inventory to start seeing products here.',
-      ),
-      StockFilter.archived => (
-        Icons.inbox_outlined,
-        'No archived products',
-        'Products you archive will show up here.',
-      ),
-      StockFilter.all => (
-        Icons.inventory_2_outlined,
-        'No products match',
-        'Try a different search or refresh from the server.',
-      ),
-    };
-    return Center(
-      child: Column(
+      title: p.name,
+      subtitle: Text(low ? '${p.sku} · Reorder at ${_plain(thresholdFor(p.reorderPoint, settings.lowStockThreshold))}' : p.sku),
+      value: formatCurrency(p.price, settings),
+      below: Padding(padding: const EdgeInsets.only(top: 2), child: status),
+      onTap: !canManage
+          ? onViewHistory
+          : archived
+              ? onToggleArchive
+              : (counted ? onAdjust : onEdit),
+      trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerLow,
-              shape: BoxShape.circle,
+          if (!canManage)
+            IconButton(
+              icon: const Icon(Symbols.history_rounded),
+              tooltip: 'View history',
+              onPressed: onViewHistory,
+            )
+          else if (archived)
+            IconButton(
+              icon: const Icon(Symbols.unarchive_rounded),
+              tooltip: 'Restore product',
+              onPressed: onToggleArchive,
+            )
+          else ...[
+            IconButton(
+              icon: const Icon(Symbols.edit_rounded),
+              tooltip: 'Edit product',
+              onPressed: onEdit,
             ),
-            child: Icon(icon, size: 32, color: scheme.outline),
-          ),
-          const SizedBox(height: AppTokens.s3),
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Text(
-            hint,
-            style: TextStyle(
-              color: scheme.onSurfaceVariant,
-              fontSize: 13,
-              height: 1.5,
+            PopupMenuButton<VoidCallback>(
+              tooltip: 'More actions',
+              icon: const Icon(Symbols.more_vert_rounded),
+              onSelected: (run) => run(),
+              itemBuilder: (_) => [
+                if (counted) ...[
+                  menuItem(onAdjust, Symbols.tune_rounded, 'Adjust stock'),
+                  menuItem(onReceive, Symbols.move_to_inbox_rounded, 'Receive stock'),
+                ],
+                menuItem(onViewHistory, Symbols.history_rounded, 'View history'),
+                const PopupMenuDivider(),
+                menuItem(onToggleArchive, Symbols.archive_rounded, 'Archive'),
+                menuItem(onDelete, Symbols.delete_rounded, 'Delete', color: Theme.of(context).colorScheme.error),
+              ],
             ),
-          ),
+          ],
         ],
       ),
     );
+  }
+
+  static String _plain(double n) => n == n.roundToDouble() ? n.toInt().toString() : n.toString();
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.filter, required this.searching});
+
+  final StockFilter filter;
+  final bool searching;
+
+  @override
+  Widget build(BuildContext context) {
+    if (searching) {
+      return const EmptyState(
+        icon: Symbols.search_off_rounded,
+        title: 'No products match',
+        message: 'Check the spelling, or try another filter.',
+      );
+    }
+    final (icon, title, message) = switch (filter) {
+      StockFilter.outOfStock => (
+        Symbols.check_circle_rounded,
+        'Nothing is out of stock',
+        'Everything you count has some left.',
+      ),
+      StockFilter.lowStock => (
+        Symbols.check_circle_rounded,
+        'Nothing is running low',
+        'Everything is above its reorder point.',
+      ),
+      StockFilter.inStock => (
+        Symbols.inventory_2_rounded,
+        'Nothing in stock',
+        'Receive stock and it will show here.',
+      ),
+      StockFilter.archived => (
+        Symbols.archive_rounded,
+        'No archived products',
+        'Products you archive will show here.',
+      ),
+      StockFilter.all => (
+        Symbols.inventory_2_rounded,
+        'No products yet',
+        'Add your first product to start selling it.',
+      ),
+    };
+    return EmptyState(icon: icon, title: title, message: message);
   }
 }

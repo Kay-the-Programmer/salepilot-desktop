@@ -5,6 +5,7 @@ import '../../core/app_prefs.dart';
 import '../../core/receipt_escpos.dart';
 import '../../data/models/sale.dart';
 import '../../data/models/store_settings.dart';
+import '../../data/services/zra_receipt.dart';
 import '../../shared/currency.dart';
 import '../../core/tax/tax_label.dart';
 
@@ -20,6 +21,7 @@ Future<pw.Document> buildReceiptPdf(
   /// who is signed in, so we print the same line for the same sale.
   String? attendedBy,
   ReceiptPaperWidth paperWidth = ReceiptPaperWidth.mm80,
+  ZraReceipt? fiscal,
 }) async {
   final doc = pw.Document();
 
@@ -47,6 +49,8 @@ Future<pw.Document> buildReceiptPdf(
               pw.Center(child: pw.Text(settings.address!, style: const pw.TextStyle(fontSize: 8))),
             if (settings.phone != null)
               pw.Center(child: pw.Text(settings.phone!, style: const pw.TextStyle(fontSize: 8))),
+            if ((settings.tpin ?? '').isNotEmpty)
+              pw.Center(child: pw.Text('TPIN: ${settings.tpin}', style: const pw.TextStyle(fontSize: 8))),
             pw.SizedBox(height: 6),
             _divider(),
             pw.SizedBox(height: 4),
@@ -96,6 +100,7 @@ Future<pw.Document> buildReceiptPdf(
               _kv('Cash received', formatCurrency(sale.cashReceived!, settings), small: true),
             if (sale.changeDue != null && sale.changeDue! > 0)
               _kv('Change due', formatCurrency(sale.changeDue!, settings), small: true),
+            if (fiscal != null) ..._zraBlock(fiscal),
             pw.SizedBox(height: 10),
             _divider(),
             pw.SizedBox(height: 8),
@@ -113,6 +118,45 @@ Future<pw.Document> buildReceiptPdf(
   );
 
   return doc;
+}
+
+/// The ZRA Smart Invoice block, the same fields as the thermal receipt. ZRA
+/// requires the number on the receipt; before it exists the paper says so.
+List<pw.Widget> _zraBlock(ZraReceipt fiscal) {
+  const small = pw.TextStyle(fontSize: 8);
+  pw.Widget pair(String label, String value) => pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [pw.Text(label, style: small), pw.Text(value, style: small)],
+      );
+  return [
+    pw.SizedBox(height: 8),
+    pw.Center(
+      child: pw.Text(
+        'ZRA SMART INVOICE',
+        style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
+      ),
+    ),
+    if (fiscal.isFiled) ...[
+      if (fiscal.sdcId != null) pair('SDC ID', fiscal.sdcId!),
+      pair('Invoice No', fiscal.rcptNo!),
+      if (fiscal.mrcNo != null) pair('MRC', fiscal.mrcNo!),
+      if (fiscal.vsdcDate != null) pair('Date', fiscal.vsdcDate!),
+      if (fiscal.intrlData != null) pw.Text('Internal data: ${fiscal.intrlData}', style: small),
+      if (fiscal.rcptSign != null) pw.Text('Signature: ${fiscal.rcptSign}', style: small),
+      if (fiscal.qrCodeUrl != null) ...[
+        pw.SizedBox(height: 6),
+        pw.Center(
+          child: pw.BarcodeWidget(
+            barcode: pw.Barcode.qrCode(),
+            data: fiscal.qrCodeUrl!,
+            width: 72,
+            height: 72,
+          ),
+        ),
+      ],
+    ] else
+      pw.Text('Invoice No pending with ZRA. Ask for a reprint to receive it.', style: small),
+  ];
 }
 
 pw.Widget _divider() => pw.Container(height: 0.5, color: PdfColors.black);
@@ -142,7 +186,9 @@ pw.Widget _itemRow(CartItem item, StoreSettings settings) {
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
             pw.Text(
-              '${formatQuantity(item.quantity, isWeighed: item.isWeighed)} × ${formatCurrency(item.price, settings)}',
+              item.soldAs != null
+                  ? '${item.soldAs} = ${formatQuantity(item.quantity, isWeighed: item.isWeighed)} units'
+                  : '${formatQuantity(item.quantity, isWeighed: item.isWeighed)} × ${formatCurrency(item.price, settings)}',
               style: const pw.TextStyle(fontSize: 8),
             ),
             pw.Text(formatCurrency(item.lineTotal, settings), style: const pw.TextStyle(fontSize: 9)),

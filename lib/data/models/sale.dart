@@ -14,6 +14,9 @@ class CartItem {
     this.trackStock = true,
     this.returnedQuantity = 0,
     String taxClass = 'standard',
+    this.listPrice,
+    this.soldAs,
+    this.priceReason,
   }) : taxClass = normalizeTaxClass(taxClass);
 
   final String productId;
@@ -44,6 +47,17 @@ class CartItem {
   /// cannot select for return more than is still on the sale.
   final double returnedQuantity;
 
+  /// The shelf price the line was rung up at. Present only on lines rung up
+  /// at this till: a line off an open bill has none, because its price was
+  /// agreed when it was ordered, so it is never re-priced.
+  final double? listPrice;
+
+  /// "3 × Carton (24) + 5", when packs made up the line (wholesale shops).
+  final String? soldAs;
+
+  /// Why the price is not the shelf price: wholesale, break or pack.
+  final String? priceReason;
+
   /// Still on the sale and returnable.
   double get returnableQuantity {
     final left = quantity - returnedQuantity;
@@ -58,11 +72,19 @@ class CartItem {
   /// the name; the figure is finite only so arithmetic and JSON stay sane.
   double get maxQuantity => trackStock ? stock : 9999;
 
-  CartItem copyWith({double? quantity, double? stock}) => CartItem(
+  CartItem copyWith({
+    double? quantity,
+    double? stock,
+    double? price,
+    String? soldAs,
+    String? priceReason,
+    bool clearPricing = false,
+  }) =>
+      CartItem(
         productId: productId,
         name: name,
         sku: sku,
-        price: price,
+        price: price ?? this.price,
         quantity: quantity ?? this.quantity,
         stock: stock ?? this.stock,
         unitOfMeasure: unitOfMeasure,
@@ -70,6 +92,9 @@ class CartItem {
         trackStock: trackStock,
         taxClass: taxClass,
         returnedQuantity: returnedQuantity,
+        listPrice: listPrice,
+        soldAs: clearPricing ? soldAs : (soldAs ?? this.soldAs),
+        priceReason: clearPricing ? priceReason : (priceReason ?? this.priceReason),
       );
 
   Map<String, dynamic> toJson() => {
@@ -84,6 +109,9 @@ class CartItem {
         'trackStock': trackStock,
         'taxClass': taxClass,
         'returnedQuantity': returnedQuantity,
+        if (listPrice != null) 'listPrice': listPrice,
+        if (soldAs != null) 'soldAs': soldAs,
+        if (priceReason != null) 'priceReason': priceReason,
       };
 
   static CartItem fromJson(Map<String, dynamic> json) {
@@ -108,6 +136,9 @@ class CartItem {
           : json['trackStock'] != false && json['trackStock'].toString() != 'false',
       taxClass: '${json['taxClass'] ?? json['tax_class'] ?? 'standard'}',
       returnedQuantity: td(json['returnedQuantity'] ?? json['returned_quantity']),
+      listPrice: json['listPrice'] == null ? null : td(json['listPrice']),
+      soldAs: json['soldAs']?.toString() ?? json['sold_as']?.toString(),
+      priceReason: json['priceReason']?.toString(),
     );
   }
 }
@@ -170,6 +201,7 @@ class Sale {
     this.attendedBy,
     this.tabLabel,
     this.overrideId,
+    this.soldBy,
     this.deliveryFee = 0,
     this.totalRefunded = 0,
     this.originalTotal,
@@ -218,6 +250,9 @@ class Sale {
   /// store's limits put it out of the cashier's hands. Spent by the server when
   /// the sale lands; absent on an ordinary sale.
   final String? overrideId;
+
+  /// The cashier's note, from [AppUser.soldByToken] at the moment of sale.
+  final String? soldBy;
 
   /// Part of [total] that is not goods, so a refund is not scaled against it.
   /// The desktop till never charges one; a sale raised elsewhere can.
@@ -275,6 +310,7 @@ class Sale {
         attendedBy: attendedBy,
         tabLabel: tabLabel,
         overrideId: overrideId,
+        soldBy: soldBy,
         deliveryFee: deliveryFee,
         totalRefunded: totalRefunded,
         originalTotal: originalTotal,
@@ -308,6 +344,7 @@ class Sale {
         // gave at the counter is still the one the server checks, however long
         // the sale sat waiting for a connection.
         if (overrideId != null) 'overrideId': overrideId,
+        if (soldBy != null) 'soldBy': soldBy,
         // Kept on the local copy so a reprint shows the same tax split the
         // original receipt did, and so a refund against a sale this till
         // raised offline is priced at the rate it was CHARGED at rather than

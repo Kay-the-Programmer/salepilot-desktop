@@ -1,9 +1,13 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/payment_methods.dart';
 import '../../core/tax/tax_engine.dart';
 import '../../data/models/customer.dart';
 import '../../data/models/product.dart';
 import '../../data/models/sale.dart';
+import 'price_cart.dart';
 
 enum DiscountType { amount, percentage }
 
@@ -54,6 +58,7 @@ class CartState {
     this.appliedStoreCredit = 0,
     this.paymentMethod,
     this.cashReceived = 0,
+    this.mobileMoneyId = '',
     this.taxRate = 0,
     this.pricesIncludeTax = false,
     this.exchangeCredit = 0,
@@ -74,6 +79,9 @@ class CartState {
   final double appliedStoreCredit;
   final String? paymentMethod;
   final double cashReceived;
+
+  /// The operator's transaction ID, when the cashier typed one.
+  final String mobileMoneyId;
   final double taxRate; // percent, e.g. 7.5
 
   /// Shelf prices already contain the tax, so it is extracted from the price
@@ -103,6 +111,7 @@ class CartState {
     double? appliedStoreCredit,
     String? paymentMethod,
     double? cashReceived,
+    String? mobileMoneyId,
     double? taxRate,
     bool? pricesIncludeTax,
     double? exchangeCredit,
@@ -119,6 +128,7 @@ class CartState {
       appliedStoreCredit: appliedStoreCredit ?? this.appliedStoreCredit,
       paymentMethod: paymentMethod ?? this.paymentMethod,
       cashReceived: cashReceived ?? this.cashReceived,
+      mobileMoneyId: mobileMoneyId ?? this.mobileMoneyId,
       taxRate: taxRate ?? this.taxRate,
       pricesIncludeTax: pricesIncludeTax ?? this.pricesIncludeTax,
       exchangeCredit: clearExchange ? 0 : (exchangeCredit ?? this.exchangeCredit),
@@ -193,20 +203,93 @@ class CartState {
   }
 }
 
+/// A sale put aside, with everything it needs to be picked up as it was: who
+/// it is for, their discount, and any credit from goods they brought back.
+class HeldCart {
+  const HeldCart._(this.cart);
+  final CartState cart;
+
+  static String encode(CartState cart) => jsonEncode({
+        'items': cart.items.map((e) => e.toJson()).toList(),
+        'discount': cart.discount,
+        'discountType': cart.discountType.name,
+        if (cart.customer != null) 'customer': cart.customer!.toJson(),
+        if (cart.customerPhone != null) 'customerPhone': cart.customerPhone,
+        if (cart.exchangeCredit > 0) ...{
+          'exchangeCredit': cart.exchangeCredit,
+          'exchangeSaleId': cart.exchangeSaleId,
+          'exchangeReturnId': cart.exchangeReturnId,
+        },
+      });
+
+  /// Sales held before this carried a bare list of lines; they still open.
+  factory HeldCart.decode(String json) {
+    final raw = jsonDecode(json);
+    final map = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{'items': raw};
+    final customer = map['customer'];
+    return HeldCart._(CartState(
+      items: [
+        for (final e in (map['items'] as List? ?? const []))
+          CartItem.fromJson(Map<String, dynamic>.from(e as Map)),
+      ],
+      discount: (map['discount'] as num?)?.toDouble() ?? 0,
+      discountType: map['discountType'] == DiscountType.percentage.name
+          ? DiscountType.percentage
+          : DiscountType.amount,
+      customer: customer is Map ? Customer.fromJson(Map<String, dynamic>.from(customer)) : null,
+      customerPhone: map['customerPhone']?.toString(),
+      exchangeCredit: (map['exchangeCredit'] as num?)?.toDouble() ?? 0,
+      exchangeSaleId: map['exchangeSaleId']?.toString(),
+      exchangeReturnId: map['exchangeReturnId']?.toString(),
+    ));
+  }
+}
+
+/// The day sales are being recorded for: null is today. It outlives the sale,
+/// so a day of paper books can be typed up without choosing the date each time;
+/// the till shows a standing reminder while it is set.
+final saleDateProvider = StateProvider<DateTime?>((ref) => null);
+
 class CartController extends StateNotifier<CartState> {
   CartController() : super(CartState());
 
   static const _epsilon = 1e-9;
 
+  bool _wholesale = false;
+  Map<String, Product> _catalog = const {};
+
+  /// Every change to the cart goes through here, and comes out at the prices
+  /// this customer gets for these quantities — the web till re-prices on every
+  /// render, so the total, the receipt and the sale cannot disagree.
+  @override
+  set state(CartState value) {
+    final priced = priceCart(
+      value.items,
+      _catalog,
+      enabled: _wholesale,
+      buyer: value.customer?.isWholesale == true,
+    );
+    super.state = identical(priced, value.items) ? value : value.copyWith(items: priced);
+  }
+
+  /// The shop's wholesale switch and the catalogue the prices come from. Set
+  /// from the till whenever either changes.
+  void setWholesale({required bool enabled, required Iterable<Product> products}) {
+    _wholesale = enabled;
+    _catalog = {for (final p in products) p.id: p};
+    state = state;
+  }
+
   double _round(double q) => (q * 1000).round() / 1000;
 
   /// Returns null on success, or a reason string on failure (e.g. out of stock).
-  String? addProduct(Product product) {
+  /// [units] adds that many at once — a scanned carton.
+  String? addProduct(Product product, {double? units}) {
     if (!product.isActive) return 'Product is archived';
     if (!product.sellsAtTill) {
       return 'An ingredient is cooked, not sold. Sell the dish it goes into.';
     }
-    final step = product.step;
+    final step = units ?? product.step;
     final existing = state.items.where((i) => i.productId == product.id).toList();
     final inCart = existing.isEmpty ? 0.0 : existing.first.quantity;
     final next = _round(inCart + step);
@@ -224,6 +307,9 @@ class CartController extends StateNotifier<CartState> {
           name: product.name,
           sku: product.sku,
           price: product.price,
+          // The shelf price, kept so a wholesale shop can re-price the line
+          // as the quantity or the customer changes.
+          listPrice: product.price,
           quantity: step,
           stock: product.stock,
           unitOfMeasure: product.unitOfMeasure,
@@ -257,6 +343,9 @@ class CartController extends StateNotifier<CartState> {
     if (next > item.maxQuantity + _epsilon) return;
     _updateQty(productId, next);
   }
+
+  /// Put a basket back exactly as it was, for the Undo after clearing it.
+  void restore(CartState previous) => state = previous;
 
   void decrement(String productId) {
     final item = state.items.firstWhere((i) => i.productId == productId, orElse: () => _missing());
@@ -320,6 +409,25 @@ class CartController extends StateNotifier<CartState> {
     state = state.copyWith(items: items);
   }
 
+  /// Bring a held sale back onto an empty till, keeping the till's own tax
+  /// settings and payment method.
+  void resumeHeld(HeldCart held) {
+    final c = held.cart;
+    state = CartState(
+      items: c.items,
+      discount: c.discount,
+      discountType: c.discountType,
+      customer: c.customer,
+      customerPhone: c.customerPhone,
+      paymentMethod: state.paymentMethod,
+      taxRate: state.taxRate,
+      pricesIncludeTax: state.pricesIncludeTax,
+      exchangeCredit: c.exchangeCredit,
+      exchangeSaleId: c.exchangeSaleId,
+      exchangeReturnId: c.exchangeReturnId,
+    );
+  }
+
   void setDiscount(double value, DiscountType type) {
     state = state.copyWith(discount: value, discountType: type);
   }
@@ -363,7 +471,11 @@ class CartController extends StateNotifier<CartState> {
   }
 
   void setPaymentMethod(String? method) {
-    state = state.copyWith(paymentMethod: method, cashReceived: 0);
+    state = state.copyWith(paymentMethod: method, cashReceived: 0, mobileMoneyId: '');
+  }
+
+  void setMobileMoneyId(String id) {
+    state = state.copyWith(mobileMoneyId: id.trim());
   }
 
   void setCashReceived(double value) {
@@ -416,7 +528,7 @@ final Provider<String?> chargeBlockerProvider = Provider<String?>((ref) {
   // consult. It only decides the wording of a hint, never whether the sale is
   // allowed — the checkout panel makes that call with the store's own method
   // list via StoreSettings.isCashMethod.
-  final isCash = cart.paymentMethod!.toLowerCase().contains('cash');
+  final isCash = moneyKindFor(cart.paymentMethod) == MoneyKind.cash;
   if (isCash && cart.cashReceived < cart.totals().total) {
     return 'Enter enough cash';
   }

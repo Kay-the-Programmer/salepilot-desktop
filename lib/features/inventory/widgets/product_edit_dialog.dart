@@ -2,12 +2,14 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../app_providers.dart';
 import '../../../core/theme.dart';
 import '../../../data/models/category.dart';
 import '../../../data/models/product.dart';
 import 'category_picker_dialog.dart';
+import '../../../shared/app_ui.dart';
 
 /// Edit a product's catalog metadata (name, price, reorder point, etc).
 ///
@@ -166,9 +168,6 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Dialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTokens.radius2xl),
-      ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 640, maxHeight: 700),
         child: Form(
@@ -178,11 +177,10 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _header(scheme),
-              const Divider(height: 1),
               Flexible(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(
-                    AppTokens.s5, AppTokens.s5, AppTokens.s5, AppTokens.s4,
+                    AppTokens.s6, AppTokens.s2, AppTokens.s6, AppTokens.s2,
                   ),
                   child: _formBody(scheme),
                 ),
@@ -196,60 +194,11 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
   }
 
   // ───────────────────────────────────────────────────────────────────
-  Widget _header(ColorScheme scheme) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppTokens.s5, AppTokens.s5, AppTokens.s3, AppTokens.s4,
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: scheme.primary.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(AppTokens.radiusSm),
-            ),
-            child: Icon(Icons.edit_outlined, size: 20, color: scheme.primary),
-          ),
-          const SizedBox(width: AppTokens.s3),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'EDIT PRODUCT',
-                  style: TextStyle(
-                    color: scheme.onSurfaceVariant,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  widget.product.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.close_rounded, size: 20),
-            onPressed: () => Navigator.of(context).pop(),
-            tooltip: 'Cancel',
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _header(ColorScheme scheme) => DialogHeader(
+        title: 'Edit product',
+        subtitle: widget.product.name,
+        onClose: _busy ? () {} : null,
+      );
 
   Widget _formBody(ColorScheme scheme) {
     return Column(
@@ -258,7 +207,7 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
         // ─── Section 1: Identity ─────────────────────────────────────
         _sectionTitle('Identity', scheme),
         const SizedBox(height: AppTokens.s3),
-        _Field(
+        LabeledField(
           label: 'Name',
           required: true,
           child: TextFormField(
@@ -270,18 +219,14 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
         ),
         const SizedBox(height: AppTokens.s3),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: _Field(
+              child: LabeledField(
                 label: 'SKU',
                 required: true,
                 child: TextFormField(
                   controller: _skuCtrl,
-                  style: const TextStyle(
-                    fontFamily: 'Consolas',
-                    fontFamilyFallback: ['monospace'],
-                    fontSize: 13,
-                  ),
                   decoration: const InputDecoration(hintText: 'COKE-500'),
                   validator: (v) => (v == null || v.trim().isEmpty)
                       ? 'SKU is required'
@@ -291,15 +236,10 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
             ),
             const SizedBox(width: AppTokens.s3),
             Expanded(
-              child: _Field(
+              child: LabeledField(
                 label: 'Barcode',
                 child: TextFormField(
                   controller: _barcodeCtrl,
-                  style: const TextStyle(
-                    fontFamily: 'Consolas',
-                    fontFamilyFallback: ['monospace'],
-                    fontSize: 13,
-                  ),
                   decoration: const InputDecoration(hintText: 'Optional'),
                 ),
               ),
@@ -308,9 +248,10 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
         ),
         const SizedBox(height: AppTokens.s3),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: _Field(
+              child: LabeledField(
                 label: 'Brand',
                 child: TextFormField(
                   controller: _brandCtrl,
@@ -320,7 +261,7 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
             ),
             const SizedBox(width: AppTokens.s3),
             Expanded(
-              child: _Field(
+              child: LabeledField(
                 label: 'Category',
                 child: _categoryPickerField(),
               ),
@@ -333,9 +274,10 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
         _sectionTitle('Pricing', scheme),
         const SizedBox(height: AppTokens.s3),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: _Field(
+              child: LabeledField(
                 label: 'Selling price',
                 required: true,
                 child: TextFormField(
@@ -357,7 +299,7 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
             ),
             const SizedBox(width: AppTokens.s3),
             Expanded(
-              child: _Field(
+              child: LabeledField(
                 label: 'Cost price',
                 helper: 'For margin reporting',
                 child: TextFormField(
@@ -386,16 +328,14 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
         _sectionTitle('Inventory', scheme),
         const SizedBox(height: AppTokens.s3),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: _Field(
+              child: LabeledField(
                 label: 'Unit',
                 helper: 'How this product is sold',
                 child: SegmentedButton<String>(
                   showSelectedIcon: false,
-                  style: const ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                  ),
                   segments: const [
                     ButtonSegment(value: 'unit', label: Text('Unit')),
                     ButtonSegment(value: 'kg', label: Text('Weighed (kg)')),
@@ -408,7 +348,7 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
             ),
             const SizedBox(width: AppTokens.s3),
             Expanded(
-              child: _Field(
+              child: LabeledField(
                 label: 'Reorder point',
                 helper: 'Low-stock threshold',
                 child: TextFormField(
@@ -437,9 +377,10 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
         _sectionTitle('Carton packaging', scheme),
         const SizedBox(height: AppTokens.s3),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: _Field(
+              child: LabeledField(
                 label: 'Units per carton',
                 helper: 'Used when receiving stock',
                 child: TextFormField(
@@ -463,7 +404,7 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
             ),
             const SizedBox(width: AppTokens.s3),
             Expanded(
-              child: _Field(
+              child: LabeledField(
                 label: 'Carton price',
                 helper: 'Optional — for margin tracking',
                 child: TextFormField(
@@ -508,7 +449,6 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
   Widget _categoryPickerField() {
     return Consumer(
       builder: (context, ref, _) {
-        final scheme = Theme.of(context).colorScheme;
         // Resolve the name to show: the latest pick (if any), else look up
         // the original product's categoryId in the categories cache.
         final categoriesAsync = ref.watch(categoriesListProvider);
@@ -528,7 +468,10 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
           }
         }
         final hasValue = (id != null && id.isNotEmpty);
-        return InkWell(
+        return PickerField(
+          icon: Symbols.folder_rounded,
+          hint: 'None',
+          value: hasValue ? (resolvedName ?? id) : null,
           onTap: () async {
             final picked = await CategoryPickerDialog.show(
               context,
@@ -541,194 +484,25 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
               _pickedCategoryName = picked.id.isEmpty ? null : picked.name;
             });
           },
-          borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-          child: Container(
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-              border: Border.all(color: scheme.outline),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.folder_outlined,
-                  size: 16,
-                  color: scheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    hasValue ? (resolvedName ?? id) : 'None',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: hasValue
-                          ? scheme.onSurface
-                          : scheme.onSurfaceVariant.withValues(alpha: 0.6),
-                      fontWeight: hasValue ? FontWeight.w600 : FontWeight.w400,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-                Icon(
-                  Icons.unfold_more_rounded,
-                  size: 16,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ],
-            ),
-          ),
         );
       },
     );
   }
 
-  Widget _sectionTitle(String text, ColorScheme scheme) {
-    return Row(
-      children: [
-        Text(
-          text,
-          style: TextStyle(
-            color: scheme.onSurface,
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.1,
-          ),
-        ),
-        const SizedBox(width: AppTokens.s2),
-        Expanded(
-          child: Container(
-            height: 1,
-            color: scheme.outlineVariant,
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _sectionTitle(String text, ColorScheme scheme) => SectionLabel(text);
 
   Widget _footer(ColorScheme scheme) {
-    return Container(
-      padding: const EdgeInsets.all(AppTokens.s4),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        border: Border(top: BorderSide(color: scheme.outlineVariant)),
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(AppTokens.radius2xl),
-          bottomRight: Radius.circular(AppTokens.radius2xl),
+    return DialogFooter(
+      note: DialogFooter.offlineNote,
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
         ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Row(
-              children: [
-                Icon(
-                  Icons.cloud_sync_outlined,
-                  size: 14,
-                  color: scheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    'Saves locally, syncs when online',
-                    style: TextStyle(
-                      color: scheme.onSurfaceVariant,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          OutlinedButton(
-            onPressed: _busy ? null : () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          const SizedBox(width: AppTokens.s2),
-          FilledButton.icon(
-            icon: _busy
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Icons.check_rounded, size: 16),
-            label: const Text('Save changes'),
-            onPressed: _busy ? null : _save,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Field wrapper: label above + input + optional helper text below.
-/// Same pattern Google Forms / Microsoft Forms use — much clearer than
-/// floating labels in dense forms.
-class _Field extends StatelessWidget {
-  const _Field({
-    required this.label,
-    required this.child,
-    this.helper,
-    this.required = false,
-  });
-
-  final String label;
-  final Widget child;
-  final String? helper;
-  final bool required;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                color: scheme.onSurface,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -0.1,
-              ),
-            ),
-            if (required) ...[
-              const SizedBox(width: 3),
-              Text(
-                '*',
-                style: TextStyle(
-                  color: scheme.error,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ],
+        FilledButton(
+          onPressed: _busy ? null : _save,
+          child: _busy ? const BusyDot() : const Text('Save changes'),
         ),
-        const SizedBox(height: 6),
-        child,
-        if (helper != null) ...[
-          const SizedBox(height: 4),
-          Text(
-            helper!,
-            style: TextStyle(
-              color: scheme.onSurfaceVariant,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
       ],
     );
   }

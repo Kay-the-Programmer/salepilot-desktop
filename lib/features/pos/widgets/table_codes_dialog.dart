@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:printing/printing.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -11,6 +12,7 @@ import '../../../data/models/customer_order.dart';
 import '../../../data/models/store_settings.dart';
 import '../../../shared/tap_guard.dart';
 import '../table_tent_pdf.dart';
+import '../../../shared/app_ui.dart';
 
 /// Setting up table ordering: the codes customers scan, the offers they see,
 /// and the members it brings in.
@@ -88,7 +90,7 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = 'No connection — table codes are kept on the server, so they need one.';
+        _error = 'Table codes are kept online, so they need the internet.';
         _loading = false;
       });
     }
@@ -186,7 +188,7 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
     try {
       await ref.read(qrOrdersRepositoryProvider).updateCode(code.id, label: label.trim());
       if (!mounted) return;
-      _say('Renamed. The printed code still works — only its name changed.');
+      _say('Renamed. The printed code still works.');
       await _load();
     } catch (e) {
       _say(e is ApiException ? e.message : 'That did not save.');
@@ -249,7 +251,7 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
               SelectableText(
                 code.url,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 11),
+                style: const TextStyle(fontSize: 13),
               ),
             ],
           ),
@@ -330,7 +332,6 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final live = _codes.where((c) => c.active).toList();
 
     return AlertDialog(
@@ -340,27 +341,21 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
           IconButton(
             tooltip: 'Refresh',
             onPressed: _loading ? null : _load,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Symbols.refresh_rounded),
           ),
         ],
       ),
       content: SizedBox(
         width: 620,
-        height: 560,
+        height: 480,
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.cloud_off, size: 40, color: scheme.onSurfaceVariant),
-                        const SizedBox(height: AppTokens.s3),
-                        Text(_error!, textAlign: TextAlign.center),
-                        const SizedBox(height: AppTokens.s4),
-                        OutlinedButton(onPressed: _load, child: const Text('Try again')),
-                      ],
-                    ),
+                ? EmptyState(
+                    icon: Symbols.cloud_off_rounded,
+                    title: 'Could not load table codes',
+                    message: _error,
+                    action: OutlinedButton(onPressed: _load, child: const Text('Try again')),
                   )
                 : DefaultTabController(
                     length: 3,
@@ -411,15 +406,15 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
               children: [
                 const Text(
                   'Let customers order from their table',
-                  style: TextStyle(fontWeight: FontWeight.w800),
+                  style: TextStyle(fontWeight: FontWeight.w700),
                 ),
                 Text(
                   _qr.enabled
                       ? '$liveCount code${liveCount == 1 ? '' : 's'} live · birthday '
                           '${_qr.birthdayDiscountPercent.toStringAsFixed(0)}% off within '
                           '${_qr.birthdayWindowDays} day${_qr.birthdayWindowDays == 1 ? '' : 's'}'
-                      : 'Off — a scanned code shows nothing while this is off.',
-                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                      : 'Off. A scanned code shows nothing.',
+                  style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
                 ),
               ],
             ),
@@ -446,15 +441,15 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
           children: [
             Expanded(
               child: Text(
-                'Print one per table. A customer scans it, joins, and orders — the '
+                'Print one per table. A customer scans it, joins and orders. The '
                 'order lands in Table orders at the till.',
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
               ),
             ),
             if (widget.canManage) ...[
               TextButton.icon(
                 onPressed: () => guard(_addOne, tag: 'add-one'),
-                icon: const Icon(Icons.add, size: 18),
+                icon: const Icon(Symbols.add_rounded),
                 label: const Text('Add'),
               ),
               TextButton(
@@ -465,26 +460,16 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
             IconButton(
               tooltip: 'Print every live code',
               onPressed: () => guard(() => _print(live), tag: 'print-all'),
-              icon: const Icon(Icons.print_outlined),
+              icon: const Icon(Symbols.print_rounded),
             ),
           ],
         ),
         if (_codes.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(AppTokens.s6),
-            child: Text(
-              'No codes yet. Add one per table, print them, and stand them on the tables.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: scheme.onSurfaceVariant),
-            ),
-          ),
+          const EmptyState(icon: Symbols.qr_code_rounded, title: 'No codes yet', message: 'Add one per table, print them, and stand them on the tables.'),
         for (final code in live) _codeRow(context, code),
         if (retired.isNotEmpty) ...[
           const SizedBox(height: AppTokens.s4),
-          Text(
-            'Retired',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: scheme.onSurfaceVariant),
-          ),
+          const SectionLabel('Retired'),
           for (final code in retired) _codeRow(context, code),
         ],
       ],
@@ -515,14 +500,14 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(code.label, style: const TextStyle(fontWeight: FontWeight.w800)),
+                Text(code.label, style: const TextStyle(fontWeight: FontWeight.w700)),
                 Text(
                   code.active
                       ? (code.scanCount == 0
                           ? 'Not scanned yet'
                           : 'Scanned ${code.scanCount} time${code.scanCount == 1 ? '' : 's'}')
                       : 'Retired',
-                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                  style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
                 ),
               ],
             ),
@@ -530,12 +515,12 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
           IconButton(
             tooltip: 'Copy the link',
             onPressed: () => _copy(code),
-            icon: const Icon(Icons.link, size: 20),
+            icon: const Icon(Symbols.link_rounded),
           ),
           IconButton(
             tooltip: 'Print this one',
             onPressed: () => guard(() => _print([code]), tag: 'print-${code.id}'),
-            icon: const Icon(Icons.print_outlined, size: 20),
+            icon: const Icon(Symbols.print_rounded),
           ),
           if (widget.canManage)
             PopupMenuButton<String>(
@@ -574,26 +559,19 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
               child: Text(
                 'Members see these when they scan in. The birthday reward is the only '
                 'one that comes off an order by itself.',
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
               ),
             ),
             if (widget.canManage)
               TextButton.icon(
                 onPressed: () => guard(_addOffer, tag: 'add-offer'),
-                icon: const Icon(Icons.add, size: 18),
+                icon: const Icon(Symbols.add_rounded),
                 label: const Text('New offer'),
               ),
           ],
         ),
         if (_promotions.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(AppTokens.s6),
-            child: Text(
-              'No offers yet.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: scheme.onSurfaceVariant),
-            ),
-          ),
+          const EmptyState(icon: Symbols.redeem_rounded, title: 'No offers yet'),
         for (final offer in _promotions)
           Container(
             margin: const EdgeInsets.only(top: AppTokens.s2),
@@ -611,18 +589,18 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
                       Text(
                         offer.title,
                         style: TextStyle(
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           decoration: offer.active ? null : TextDecoration.lineThrough,
                         ),
                       ),
                       if ((offer.body ?? '').isNotEmpty)
-                        Text(offer.body!, style: const TextStyle(fontSize: 12)),
+                        Text(offer.body!, style: const TextStyle(fontSize: 13)),
                       Text(
                         [
                           offer.active ? 'Showing' : 'Not showing',
                           if (offer.notifiedCount > 0) 'texted to ${offer.notifiedCount}',
                         ].join(' · '),
-                        style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                        style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
                       ),
                     ],
                   ),
@@ -650,24 +628,16 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
       padding: const EdgeInsets.only(top: AppTokens.s3),
       children: [
         Text(
-          'Everyone who joined at a table. They are ordinary customers — the same '
-          'records the till and your customer list use — so their points come from '
-          'the sales they pay for.',
-          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+          'Everyone who joined at a table. They are in your customer list too, and earn '
+          'points from the sales they pay for.',
+          style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
         ),
         if (_members.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(AppTokens.s6),
-            child: Text(
-              'Nobody has joined yet.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: scheme.onSurfaceVariant),
-            ),
-          ),
+          const EmptyState(icon: Symbols.group_rounded, title: 'Nobody has joined yet'),
         for (final m in _members)
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text(m.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+            title: Text(m.name, style: const TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(
               [
                 if ((m.phone ?? '').isNotEmpty) m.phone!,
@@ -675,11 +645,11 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
                 '${m.orders} order${m.orders == 1 ? '' : 's'}',
                 if (m.marketingOptIn) 'texts ok',
               ].join(' · '),
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
             ),
             trailing: Text(
               '${m.points} pt${m.points == 1 ? '' : 's'}',
-              style: const TextStyle(fontWeight: FontWeight.w800),
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
       ],
@@ -779,7 +749,7 @@ class _RewardDialogState extends State<_RewardDialog> {
                 'send in, around the day itself. Nothing is taken off at the till '
                 'until they order.',
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 13,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),

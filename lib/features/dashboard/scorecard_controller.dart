@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/role_scorecard.dart';
 import '../auth/auth_controller.dart';
+import '../pos/pos_data_controller.dart';
 import 'dashboard_controller.dart';
 
 /// One person's own figures at a Windows till.
@@ -22,7 +23,10 @@ final scorecardProvider =
   final api = ref.watch(apiClientProvider);
   final prefs = ref.watch(appPrefsProvider);
   final range = ref.watch(dashboardRangeProvider);
-  final (start, end) = scorecardRangeDates(range);
+  final (start, end) = scorecardRangeDates(
+    range,
+    dayStartHour: ref.watch(posDataProvider.select((s) => s.settings?.dayStartHour ?? 0)),
+  );
   final cacheKey = 'scorecard_cache_${start}_$end';
 
   try {

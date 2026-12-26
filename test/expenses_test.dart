@@ -176,4 +176,18 @@ void main() {
         description: 'B', amount: 15.25, expenseAccount: transport, paymentAccount: pettyCash);
     expect(await repo.recordedToday(), 25.25);
   });
+
+  test('an approved expense carries the approval', () async {
+    final repo = repoFor('http://127.0.0.1:1/api');
+    await repo.recordExpense(
+      description: 'Generator',
+      amount: 900,
+      expenseAccount: transport,
+      paymentAccount: pettyCash,
+      overrideId: 'OVR-9',
+    );
+    final entry = (await db.dueSyncEntries(now: 1 << 62)).single;
+    expect(entry.toString(), contains('OVR-9'));
+  });
+
 }

@@ -1,22 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../app_providers.dart';
 import '../../../core/receipt_escpos.dart';
 import '../../../core/receipt_printer.dart';
+import '../../../core/receipt_whatsapp.dart';
+import '../../../core/url_launcher.dart';
 import '../../../core/theme.dart';
 import '../../../data/models/sale.dart';
 import '../../../data/models/store_settings.dart';
 import '../../../shared/currency.dart';
 import '../../../core/tax/tax_label.dart';
+import '../../../shared/app_ui.dart';
 
 class ReceiptDialog extends StatelessWidget {
-  const ReceiptDialog({
-    super.key,
-    required this.sale,
-    required this.settings,
-    this.attendedBy,
-  });
+  const ReceiptDialog({super.key, required this.sale, required this.settings, this.attendedBy});
   final Sale sale;
   final StoreSettings settings;
 
@@ -27,148 +26,72 @@ class ReceiptDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Dialog(
-      backgroundColor: Colors.transparent,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 680),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(AppTokens.radius2xl),
-          child: Container(
-            color: scheme.surfaceContainerLowest,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _HeaderBanner(sale: sale, settings: settings),
-                Flexible(
-                  child: ListView(
-                    padding: const EdgeInsets.symmetric(horizontal: AppTokens.s5, vertical: AppTokens.s4),
-                    children: [
-                      _meta(context, sale),
-                      const SizedBox(height: AppTokens.s3),
-                      _itemsCard(context, sale, settings, scheme),
-                      const SizedBox(height: AppTokens.s3),
-                      _totalsCard(context, sale, settings, scheme),
-                      if (sale.cashReceived != null) ...[
-                        const SizedBox(height: AppTokens.s3),
-                        _cashCard(context, sale, settings, scheme),
-                      ],
-                    ],
-                  ),
-                ),
-                _Actions(sale: sale, settings: settings, attendedBy: attendedBy),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _meta(BuildContext context, Sale sale) {
-    final scheme = Theme.of(context).colorScheme;
-    final receipt = receiptCode(sale.transactionId);
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        constraints: const BoxConstraints(maxWidth: 440, maxHeight: 680),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              'RECEIPT',
-              style: TextStyle(
-                color: scheme.onSurfaceVariant,
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.2,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              '#$receipt',
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.5,
-                fontFamily: 'monospace',
-              ),
-            ),
-          ],
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              'DATE',
-              style: TextStyle(
-                color: scheme.onSurfaceVariant,
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.2,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              _formatDt(sale.timestamp),
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _itemsCard(BuildContext ctx, Sale sale, StoreSettings settings, ColorScheme scheme) {
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-      ),
-      child: Column(
-        children: [
-          for (int i = 0; i < sale.cart.length; i++)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Row(
+            _HeaderBanner(sale: sale, settings: settings),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(horizontal: AppTokens.s6, vertical: AppTokens.s2),
                 children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      formatQuantity(sale.cart[i].quantity, isWeighed: sale.cart[i].isWeighed),
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(sale.cart[i].name,
-                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                        Text(
-                          '${formatCurrency(sale.cart[i].price, settings)} ea',
-                          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 11),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Text(
-                    formatCurrency(sale.cart[i].lineTotal, settings),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
+                  _meta(context, sale),
+                  const SizedBox(height: AppTokens.s3),
+                  _itemsCard(context, sale, settings, scheme),
+                  const SizedBox(height: AppTokens.s3),
+                  _totalsCard(context, sale, settings, scheme),
                 ],
               ),
             ),
-        ],
+            _Actions(sale: sale, settings: settings, attendedBy: attendedBy),
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _meta(BuildContext context, Sale sale) => Text(
+    'Receipt ${receiptCode(sale.transactionId)} · ${_formatDt(sale.timestamp)}',
+    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+  );
+
+  Widget _itemsCard(BuildContext ctx, Sale sale, StoreSettings settings, ColorScheme scheme) {
+    return Column(
+      children: [
+        for (final item in sale.cart)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(item.name, style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14)),
+                      Text(
+                        '${formatQuantity(item.quantity, isWeighed: item.isWeighed)} × '
+                        '${formatCurrency(item.price, settings)}',
+                        style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppTokens.s3),
+                Text(
+                  formatCurrency(item.lineTotal, settings),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w500,
+                    fontSize: 14,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 
@@ -183,17 +106,16 @@ class ReceiptDialog extends StatelessWidget {
               l,
               style: TextStyle(
                 color: color ?? (emphasis ? scheme.onSurface : scheme.onSurfaceVariant),
-                fontSize: emphasis ? 14 : 12,
-                fontWeight: emphasis ? FontWeight.w700 : FontWeight.w500,
-                letterSpacing: emphasis ? 0.5 : 0,
+                fontSize: emphasis ? 16 : 14,
+                fontWeight: emphasis ? FontWeight.w600 : FontWeight.w500,
               ),
             ),
             Text(
               formatCurrency(v, settings),
               style: TextStyle(
                 color: color ?? scheme.onSurface,
-                fontSize: emphasis ? 18 : 12,
-                fontWeight: emphasis ? FontWeight.w900 : FontWeight.w700,
+                fontSize: emphasis ? 18 : 14,
+                fontWeight: emphasis ? FontWeight.w700 : FontWeight.w600,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
@@ -203,66 +125,20 @@ class ReceiptDialog extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.only(top: 12),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        border: Border(top: BorderSide(color: scheme.outlineVariant)),
       ),
       child: Column(
         children: [
           row('Subtotal', sale.subtotal),
-          if (sale.discount > 0) row('Discount', -sale.discount, color: AppTokens.brandSuccess),
+          if (sale.discount > 0)
+            row('Discount', -sale.discount, color: StatusChip.readable(AppTokens.brandSuccess, scheme.brightness)),
           if (sale.tax > 0)
-            row(
-              taxLineLabel(
-                netOfGoods: sale.subtotal - sale.discount,
-                tax: sale.tax,
-                settings: settings,
-              ),
-              sale.tax,
-            ),
-          if (sale.storeCreditUsed > 0)
-            row('Store credit', -sale.storeCreditUsed, color: scheme.primary),
-          Divider(color: scheme.outlineVariant, height: 18),
-          row('TOTAL', sale.total, emphasis: true, color: scheme.primary),
-        ],
-      ),
-    );
-  }
-
-  Widget _cashCard(BuildContext ctx, Sale sale, StoreSettings settings, ColorScheme scheme) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppTokens.brandSuccess.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        border: Border.all(color: AppTokens.brandSuccess.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.payments_outlined, color: AppTokens.brandSuccess, size: 18),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Cash received: ${formatCurrency(sale.cashReceived!, settings)}',
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                ),
-                if ((sale.changeDue ?? 0) > 0)
-                  Text(
-                    'Change due: ${formatCurrency(sale.changeDue!, settings)}',
-                    style: const TextStyle(
-                      color: AppTokens.brandSuccess,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 15,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-              ],
-            ),
-          ),
+            row(taxLineLabel(netOfGoods: sale.subtotal - sale.discount, tax: sale.tax, settings: settings), sale.tax),
+          if (sale.storeCreditUsed > 0) row('Store credit', -sale.storeCreditUsed, color: scheme.primary),
+          row('Total', sale.total, emphasis: true),
+          if (sale.cashReceived != null) row('Cash received', sale.cashReceived!),
         ],
       ),
     );
@@ -279,6 +155,8 @@ class ReceiptDialog extends StatelessWidget {
   }
 }
 
+/// The sale went through and, for cash, what to hand back. The change is the
+/// one number the cashier needs in this second, so it is the biggest thing here.
 class _HeaderBanner extends StatelessWidget {
   const _HeaderBanner({required this.sale, required this.settings});
   final Sale sale;
@@ -286,57 +164,49 @@ class _HeaderBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(AppTokens.s5, AppTokens.s5, AppTokens.s4, AppTokens.s5),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppTokens.brandSuccess, Color(0xFF15803D)],
-        ),
-      ),
+    final theme = Theme.of(context);
+    final green = StatusChip.readable(AppTokens.brandSuccess, theme.brightness);
+    final change = sale.changeDue ?? 0;
+    final paid =
+        '${formatCurrency(sale.total, settings)} · ${sale.cart.length} item${sale.cart.length == 1 ? '' : 's'}';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppTokens.s6, AppTokens.s5, AppTokens.s3, AppTokens.s3),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.18),
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white.withValues(alpha: 0.3)),
-            ),
-            child: const Icon(Icons.check_rounded, color: Colors.white, size: 30),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Icon(Symbols.check_circle_rounded, fill: 1, color: green, size: 28),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Sale completed',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${formatCurrency(sale.total, settings)} · ${sale.cart.length} item${sale.cart.length == 1 ? '' : 's'}',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
+            child: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Sale completed', style: theme.dialogTheme.titleTextStyle),
+                  Text(paid, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                  if (change > 0) ...[
+                    const SizedBox(height: AppTokens.s3),
+                    Text('Change to give', style: theme.textTheme.bodyMedium),
+                    Text(
+                      formatCurrency(change, settings),
+                      style: theme.textTheme.headlineLarge?.copyWith(
+                        color: green,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
           IconButton(
             onPressed: () => Navigator.pop(context),
-            icon: const Icon(Icons.close, color: Colors.white),
+            icon: const Icon(Symbols.close_rounded),
             tooltip: 'Close',
           ),
         ],
@@ -346,38 +216,40 @@ class _HeaderBanner extends StatelessWidget {
 }
 
 class _Actions extends ConsumerWidget {
-  const _Actions({
-    required this.sale,
-    required this.settings,
-    this.attendedBy,
-  });
+  const _Actions({required this.sale, required this.settings, this.attendedBy});
   final Sale sale;
   final StoreSettings settings;
   final String? attendedBy;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(AppTokens.s4),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLowest,
-        border: Border(top: BorderSide(color: scheme.outlineVariant)),
-      ),
+    final whatsApp = receiptWhatsAppLink(sale, settings, attendedBy: attendedBy);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppTokens.s6, AppTokens.s3, AppTokens.s6, AppTokens.s5),
       child: Row(
         children: [
           Expanded(
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.close, size: 16),
-              label: const Text('Close'),
-              onPressed: () => Navigator.pop(context),
-            ),
+            child: OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
           ),
           const SizedBox(width: AppTokens.s2),
+          // Only for a sale with a number to send it to.
+          if (whatsApp != null) ...[
+            IconButton.outlined(
+              icon: const Icon(Symbols.chat_rounded),
+              tooltip: 'Send on WhatsApp to ${sale.customerPhone}',
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                if (!await openExternalUrl(whatsApp)) {
+                  messenger.showSnackBar(const SnackBar(content: Text('Could not open WhatsApp')));
+                }
+              },
+            ),
+            const SizedBox(width: AppTokens.s2),
+          ],
           Expanded(
             flex: 2,
             child: FilledButton.icon(
-              icon: const Icon(Icons.print_rounded, size: 18),
+              icon: const Icon(Symbols.print_rounded),
               label: const Text('Print receipt'),
               onPressed: () async {
                 final messenger = ScaffoldMessenger.of(context);

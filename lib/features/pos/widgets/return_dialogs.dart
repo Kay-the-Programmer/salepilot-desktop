@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../app_providers.dart';
 import '../../../data/models/return_record.dart';
@@ -10,12 +11,13 @@ import '../../../core/tax/refund.dart';
 import '../refund_quote.dart';
 import '../../../data/repositories/overrides_repository.dart';
 import 'manager_override_dialog.dart';
+import '../../../shared/app_ui.dart';
+import '../../../core/theme.dart';
+import '../../../core/receipt_escpos.dart';
 
 /// Short receipt reference — the head of the transaction id, which is what a
 /// printed receipt shows.
-String _receiptRef(Sale sale) => sale.transactionId.length > 8
-    ? sale.transactionId.substring(0, 8).toUpperCase()
-    : sale.transactionId;
+String _receiptRef(Sale sale) => receiptCode(sale.transactionId);
 
 /// What the sale WAS, in one scannable line: "2× Sourdough +3 more".
 ///
@@ -29,7 +31,7 @@ String _receiptRef(Sale sale) => sale.transactionId.length > 8
 /// genuinely unknown.
 String saleGoodsTitle(Sale sale, [String term = '']) {
   final cart = sale.cart;
-  if (cart.isEmpty) return 'Receipt #${_receiptRef(sale)}';
+  if (cart.isEmpty) return 'Receipt ${_receiptRef(sale)}';
   final t = term.trim().toLowerCase();
   final idx = t.isEmpty ? -1 : cart.indexWhere((i) => i.name.toLowerCase().contains(t));
   final lead = cart[idx >= 0 ? idx : 0];
@@ -39,6 +41,35 @@ String saleGoodsTitle(Sale sale, [String term = '']) {
   final qtyLabel = qty == qty.roundToDouble() ? qty.toStringAsFixed(0) : qty.toString();
   final label = '${qty > 1 ? '$qtyLabel× ' : ''}${lead.name.isEmpty ? 'Item' : lead.name}';
   return cart.length > 1 ? '$label +${cart.length - 1} more' : label;
+}
+
+/// Off what the customer owes: goods back on a sale they have not paid for.
+const kRefundOnAccount = 'on_account';
+const kRefundStoreCredit = 'store_credit';
+
+String refundMethodLabel(String method) => switch (method) {
+      kRefundOnAccount => 'Off what they owe',
+      kRefundStoreCredit => 'Store credit',
+      _ => method,
+    };
+
+/// How a refund on [sale] can be given back, the likeliest first.
+///
+/// The server refuses money on a sale nobody has paid for, and refuses credit
+/// with no customer to hold it, so neither is offered.
+List<String> refundMethodsFor(Sale sale, StoreSettings settings) {
+  final hasCustomer = (sale.customerId ?? '').isNotEmpty;
+  final owes = sale.total - sale.amountPaid > 0.005;
+  final tenders = [for (final m in settings.effectiveMethods) m.name];
+  final cash = tenders.where(settings.isCashMethod).firstOrNull;
+  return [
+    if (hasCustomer && owes && sale.amountPaid <= 0.005) kRefundOnAccount,
+    ?cash,
+    for (final t in tenders)
+      if (t != cash) t,
+    if (hasCustomer && owes && sale.amountPaid > 0.005) kRefundOnAccount,
+    if (hasCustomer && settings.enableStoreCredit) kRefundStoreCredit,
+  ];
 }
 
 /// Day the sale was rung, for the return header.
@@ -65,6 +96,7 @@ class FindSaleDialog extends ConsumerStatefulWidget {
 }
 
 class _FindSaleDialogState extends ConsumerState<FindSaleDialog> {
+  final _searchCtrl = TextEditingController();
   String _q = '';
   Future<List<Sale>>? _future;
 
@@ -75,22 +107,24 @@ class _FindSaleDialogState extends ConsumerState<FindSaleDialog> {
   }
 
   @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return AlertDialog(
-      title: const Text('Find sale to return'),
+      title: const Text('Which sale is coming back?'),
       content: SizedBox(
         width: 560,
-        height: 520,
+        height: 460,
         child: Column(
           children: [
-            TextField(
+            AppSearchField(
+              controller: _searchCtrl,
               autofocus: true,
-              decoration: const InputDecoration(
-                hintText: 'Receipt #, customer name, or scan…',
-                prefixIcon: Icon(Icons.search),
-                isDense: true,
-              ),
+              hint: 'Item, customer or receipt number, or scan the receipt',
               onChanged: (v) => setState(() => _q = v),
             ),
             const SizedBox(height: 8),
@@ -113,60 +147,34 @@ class _FindSaleDialogState extends ConsumerState<FindSaleDialog> {
                           // rarely brings the receipt number with them.
                           s.cart.any((i) => i.name.toLowerCase().contains(q))).toList();
                   if (filtered.isEmpty) {
-                    return Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.receipt_long_outlined, color: scheme.outline, size: 36),
-                          const SizedBox(height: 8),
-                          const Text('No matching sales in the local cache'),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Only recently-rung sales are stored on this terminal.',
-                            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
-                          ),
-                        ],
-                      ),
+                    return EmptyState(
+                      icon: Symbols.receipt_long_rounded,
+                      title: q.isEmpty ? 'No sales on this till yet' : 'No sale matches',
+                      message: 'Only recent sales are kept on this till.',
                     );
                   }
                   return ListView.separated(
                     itemCount: filtered.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    separatorBuilder: (_, _) => const SizedBox.shrink(),
                     itemBuilder: (_, i) {
                       final s = filtered[i];
                       final receipt = _receiptRef(s);
-                      return ListTile(
-                        dense: true,
+                      return AppRow(
                         // WHAT WAS SOLD leads the row. A receipt number
                         // identifies nothing to a cashier facing a customer
                         // holding the goods; the product name does. The number
                         // is still here, one line down, for when they do have
                         // the receipt.
-                        title: Text(
-                          saleGoodsTitle(s, q),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
+                        title: saleGoodsTitle(s, q),
                         subtitle: Text(
                           [
                             _formatTime(s.timestamp),
                             if (s.customerName != null) s.customerName!,
-                            '#$receipt',
+                            receipt,
                           ].join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              formatCurrency(s.total, widget.settings),
-                              style: const TextStyle(fontWeight: FontWeight.w900),
-                            ),
-                            const Icon(Icons.chevron_right),
-                          ],
-                        ),
+                        value: formatCurrency(s.total, widget.settings),
+                        trailing: const Icon(Symbols.chevron_right_rounded),
                         onTap: () => Navigator.pop(context, s),
                       );
                     },
@@ -213,8 +221,11 @@ class ReturnFormDialog extends ConsumerStatefulWidget {
 
 class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
   late final Map<String, _RowState> _rows;
-  String _reason = 'Customer return';
-  String _refundMethod = 'Cash';
+  /// The web till's list, so returns can be compared by reason across tills.
+  static const _reasons = ['Defective / Damaged', 'Wrong Item', 'Changed Mind', 'Other'];
+  String _reason = _reasons.first;
+  late final List<String> _refundMethods = refundMethodsFor(widget.sale, widget.settings);
+  late String _refundMethod = _refundMethods.first;
   bool _saving = false;
   String? _error;
 
@@ -232,8 +243,6 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
           addToStock: true,
         ),
     };
-    final methods = widget.settings.effectiveMethods;
-    if (methods.isNotEmpty) _refundMethod = methods.first.name;
   }
 
   /// What to give back, worked out the way the SERVER works it out.
@@ -354,52 +363,35 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'Return — ${saleGoodsTitle(widget.sale)}',
+            'Return ${saleGoodsTitle(widget.sale)}',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
           Text(
-            '#$receipt · ${_formatSaleDate(widget.sale.timestamp)}',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: scheme.onSurfaceVariant),
+            'Receipt $receipt · ${_formatSaleDate(widget.sale.timestamp)} · '
+            '${formatCurrency(widget.sale.chargedTotal, widget.settings)}'
+            '${widget.sale.customerName == null ? '' : ' · ${widget.sale.customerName}'}',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
           ),
         ],
       ),
       content: SizedBox(
         width: 640,
-        height: 560,
+        height: 460,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline, size: 16, color: scheme.onSurfaceVariant),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Original total: '
-                      '${formatCurrency(widget.sale.chargedTotal, widget.settings)}'
-                      '${widget.sale.customerName == null ? '' : ' · ${widget.sale.customerName}'}',
-                      style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            Text('Tick what is coming back.', style: TextStyle(color: scheme.onSurfaceVariant)),
             const SizedBox(height: 8),
             Expanded(
               child: ListView.separated(
                 itemCount: widget.sale.cart.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
+                separatorBuilder: (_, _) => const SizedBox.shrink(),
                 itemBuilder: (_, i) {
                   final item = widget.sale.cart[i];
                   final row = _rows[item.productId]!;
                   return _ReturnRow(
+                    key: ValueKey(item.productId),
                     item: item,
                     row: row,
                     settings: widget.settings,
@@ -414,12 +406,10 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
                 Expanded(
                   child: DropdownButtonFormField<String>(
                     initialValue: _reason,
-                    decoration: const InputDecoration(labelText: 'Reason', isDense: true),
-                    items: const [
-                      DropdownMenuItem(value: 'Customer return', child: Text('Customer return')),
-                      DropdownMenuItem(value: 'Defective', child: Text('Defective')),
-                      DropdownMenuItem(value: 'Wrong item', child: Text('Wrong item')),
-                      DropdownMenuItem(value: 'Other', child: Text('Other')),
+                    decoration: const InputDecoration(labelText: 'Reason'),
+                    isExpanded: true,
+                    items: [
+                      for (final r in _reasons) DropdownMenuItem(value: r, child: Text(r)),
                     ],
                     onChanged: (v) => setState(() => _reason = v ?? _reason),
                   ),
@@ -428,10 +418,11 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
                 Expanded(
                   child: DropdownButtonFormField<String>(
                     initialValue: _refundMethod,
-                    decoration: const InputDecoration(labelText: 'Refund method', isDense: true),
-                    items: widget.settings.effectiveMethods
-                        .map((m) => DropdownMenuItem(value: m.name, child: Text(m.name)))
-                        .toList(),
+                    decoration: const InputDecoration(labelText: 'Give the money back by'),
+                    items: [
+                      for (final m in _refundMethods)
+                        DropdownMenuItem(value: m, child: Text(refundMethodLabel(m))),
+                    ],
                     onChanged: (v) => setState(() => _refundMethod = v ?? _refundMethod),
                   ),
                 ),
@@ -439,27 +430,26 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
             ),
             const SizedBox(height: 8),
             Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(8),
-              ),
+              padding: const EdgeInsets.only(top: 12),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: scheme.outlineVariant))),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _summaryLine('Subtotal refund', _subtotal),
-                  _summaryLine('Tax refund', _taxRefund),
-                  const Divider(),
+                  if (_taxRefund > 0) ...[
+                    _summaryLine('Goods', _subtotal),
+                    _summaryLine('Tax', _taxRefund),
+                  ],
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Total refund', style: TextStyle(fontWeight: FontWeight.w700)),
+                      const Text('To give back', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
                       Text(
                         formatCurrency(_totalRefund, widget.settings),
                         style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
-                          color: scheme.primary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 20,
+                          color: scheme.onSurface,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
@@ -476,10 +466,10 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
       ),
       actions: [
         TextButton(onPressed: _saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton.icon(
-          icon: const Icon(Icons.undo),
-          label: Text(_saving ? 'Processing…' : 'Process refund'),
-          onPressed: (_anySelected && !_saving) ? _submit : null,
+        MoneyButton(
+          busy: _saving,
+          label: _anySelected ? 'Refund ${formatCurrency(_totalRefund, widget.settings)}' : 'Refund',
+          onPressed: _anySelected ? _submit : null,
         ),
       ],
     );
@@ -499,6 +489,10 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
   }
 }
 
+/// " kg" for something sold by the kilo; nothing for a plain count, where
+/// "2 unit" says no more than "2".
+String _unit(String unit) => unit.isEmpty || unit == 'unit' ? '' : ' $unit';
+
 class _RowState {
   _RowState({required this.maxQty, required this.qty, required this.addToStock});
   double maxQty;
@@ -506,8 +500,9 @@ class _RowState {
   bool addToStock;
 }
 
-class _ReturnRow extends StatelessWidget {
+class _ReturnRow extends StatefulWidget {
   const _ReturnRow({
+    super.key,
     required this.item,
     required this.row,
     required this.settings,
@@ -520,62 +515,99 @@ class _ReturnRow extends StatelessWidget {
   final VoidCallback onChanged;
 
   @override
+  State<_ReturnRow> createState() => _ReturnRowState();
+}
+
+class _ReturnRowState extends State<_ReturnRow> {
+  late final _qty = TextEditingController(text: _text(widget.row.qty));
+
+  @override
+  void dispose() {
+    _qty.dispose();
+    super.dispose();
+  }
+
+  String _text(double n) => n == 0 ? '' : formatQuantity(n, isWeighed: widget.item.isWeighed);
+
+  /// The box always shows the quantity that will be refunded: ticking the line
+  /// fills it in, and typing more than was sold falls back to what was sold.
+  void _set(double wanted, {bool typed = false}) {
+    final n = wanted.clamp(0, widget.row.maxQty).toDouble();
+    widget.row.qty = n;
+    if (!typed || wanted > widget.row.maxQty) {
+      _qty.text = _text(n);
+      _qty.selection = TextSelection.collapsed(offset: _qty.text.length);
+    }
+    widget.onChanged();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final item = widget.item;
+    final row = widget.row;
+    final gone = row.maxQty <= 0;
+    final small = TextStyle(color: scheme.onSurfaceVariant, fontSize: 13);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
-          Checkbox(
-            value: row.qty > 0,
-            onChanged: (v) {
-              row.qty = (v ?? false) ? row.maxQty : 0;
-              onChanged();
-            },
-          ),
+          Checkbox(value: row.qty > 0, onChanged: gone ? null : (v) => _set((v ?? false) ? row.maxQty : 0)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(item.name, style: const TextStyle(fontWeight: FontWeight.w500)),
                 Text(
-                  'Sold: ${formatQuantity(item.quantity, isWeighed: item.isWeighed)} ${item.unitOfMeasure} · ${formatCurrency(item.price, settings)} ea',
-                  style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+                  gone
+                      ? 'Already returned'
+                      : '${formatQuantity(row.maxQty, isWeighed: item.isWeighed)}${_unit(item.unitOfMeasure)} sold · '
+                          '${formatCurrency(item.price, widget.settings)} each',
+                  style: small,
                 ),
+                if (row.qty > 0)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(AppTokens.radiusSm),
+                    onTap: () {
+                      row.addToStock = !row.addToStock;
+                      widget.onChanged();
+                    },
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ExcludeFocus(
+                          child: Checkbox(
+                            visualDensity: VisualDensity.compact,
+                            value: row.addToStock,
+                            onChanged: (v) {
+                              row.addToStock = v ?? true;
+                              widget.onChanged();
+                            },
+                          ),
+                        ),
+                        Text('Put back in stock', style: small),
+                        const SizedBox(width: 8),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
           SizedBox(
-            width: 100,
-            child: TextFormField(
-              initialValue: row.qty == 0 ? '' : formatQuantity(row.qty, isWeighed: item.isWeighed),
+            width: 92,
+            child: TextField(
+              controller: _qty,
+              enabled: !gone,
+              textAlign: TextAlign.center,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'Qty', isDense: true),
-              onChanged: (v) {
-                final n = double.tryParse(v) ?? 0;
-                row.qty = n.clamp(0, row.maxQty).toDouble();
-                onChanged();
-              },
-            ),
-          ),
-          const SizedBox(width: 8),
-          Tooltip(
-            message: 'Add back to stock',
-            child: IconButton(
-              icon: Icon(
-                row.addToStock ? Icons.inventory : Icons.inventory_outlined,
-                color: row.addToStock ? scheme.primary : scheme.outline,
-              ),
-              onPressed: () {
-                row.addToStock = !row.addToStock;
-                onChanged();
-              },
+              decoration: const InputDecoration(hintText: '0'),
+              onChanged: (v) => _set(double.tryParse(v) ?? 0, typed: true),
             ),
           ),
           SizedBox(
-            width: 80,
+            width: 96,
             child: Text(
-              formatCurrency(row.qty * item.price, settings),
+              row.qty > 0 ? formatCurrency(row.qty * item.price, widget.settings) : '',
               textAlign: TextAlign.end,
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),

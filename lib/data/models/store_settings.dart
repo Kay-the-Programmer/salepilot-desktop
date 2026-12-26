@@ -1,3 +1,6 @@
+import '../../core/payment_methods.dart';
+import '../../core/trading_day.dart';
+
 class PaymentMethod {
   const PaymentMethod({required this.id, required this.name});
   final String id;
@@ -14,30 +17,41 @@ class PaymentMethod {
 class StoreSettings {
   StoreSettings({
     this.storeName = 'SalePilot Store',
-    this.currencyCode = 'USD',
-    this.currencySymbol = '\$',
+    this.currencyCode = 'ZMW',
+    this.currencySymbol = 'K',
+    this.currencyPosition = 'before',
     this.taxRate = 0,
     this.taxName = 'Tax',
     this.paymentMethods = const [],
     this.address,
     this.phone,
     this.email,
+    this.tpin,
     this.receiptFooter,
+    this.storedDayStartHour,
     this.businessMode = 'retail',
     this.businessTypes = const [],
     this.pricesIncludeTax = false,
+    this.wholesaleEnabled = false,
+    this.enableStoreCredit = false,
     this.lowStockThreshold = 0,
   });
 
   final String storeName;
   final String currencyCode;
   final String currencySymbol;
+
+  /// 'before' or 'after' the amount.
+  final String currencyPosition;
   final double taxRate; // percent, e.g. 7.5
   final String taxName;
   final List<PaymentMethod> paymentMethods;
   final String? address;
   final String? phone;
   final String? email;
+
+  /// Tax number, printed on receipts.
+  final String? tpin;
   final String? receiptFooter;
 
   /// 'retail' or 'hospitality'. A hospitality till sells from menu sections
@@ -54,6 +68,13 @@ class StoreSettings {
   /// adding it on top.
   final bool pricesIncludeTax;
 
+  /// The shop sells wholesale: wholesale buyers, quantity breaks, packs.
+  final bool wholesaleEnabled;
+
+  /// The shop gives store credit. Off means a balance is neither spent at the
+  /// till nor added to by a refund, as on the web and the phone.
+  final bool enableStoreCredit;
+
   /// The shop's own low-stock default, for products with no reorder point of
   /// their own. `store_settings.low_stock_threshold` on the server.
   ///
@@ -62,6 +83,13 @@ class StoreSettings {
   /// nothing to fall back TO, so a product without one was never low. 0 means
   /// unset, and `core/reorder.dart` then uses its own fallback of 5.
   final double lowStockThreshold;
+
+  /// The hour this shop's day starts, as stored; null when it never chose.
+  final int? storedDayStartHour;
+
+  /// The hour in force — see `core/trading_day.dart`.
+  int get dayStartHour =>
+      dayStartHourFrom(storedDayStartHour, hospitality: isHospitality);
 
   bool get isHospitality => businessMode == 'hospitality';
 
@@ -109,8 +137,13 @@ class StoreSettings {
     final method = methodByName(name);
     final id = method?.id.toLowerCase() ?? '';
     if (id == 'cash' || id == 'pm_cash') return true;
-    return (method?.name ?? name ?? '').toLowerCase().contains('cash');
+    final known = method?.name ?? name ?? '';
+    return known.isNotEmpty && moneyKindFor(known) == MoneyKind.cash;
   }
+
+  /// Mobile money carries an operator's transaction ID rather than cash given.
+  bool isMobileMoneyMethod(String? name) =>
+      (name ?? '').isNotEmpty && !isCashMethod(name) && moneyKindFor(name) == MoneyKind.mobileMoney;
 
   static double _toDouble(dynamic v) {
     if (v == null) return 0;
@@ -125,8 +158,10 @@ class StoreSettings {
     final currency = json['currency'] is Map ? json['currency'] as Map : const {};
     return StoreSettings(
       storeName: (json['storeName'] ?? json['name'] ?? 'SalePilot Store').toString(),
-      currencyCode: (currency['code'] ?? json['currencyCode'] ?? 'USD').toString(),
-      currencySymbol: (currency['symbol'] ?? json['currencySymbol'] ?? '\$').toString(),
+      currencyCode: (currency['code'] ?? json['currencyCode'] ?? 'ZMW').toString(),
+      currencySymbol: (currency['symbol'] ?? json['currencySymbol'] ?? 'K').toString(),
+      currencyPosition:
+          (currency['position'] ?? json['currencyPosition']) == 'after' ? 'after' : 'before',
       taxRate: _toDouble(json['taxRate']),
       taxName: (json['taxName'] ?? 'Tax').toString(),
       paymentMethods: pm is List
@@ -135,6 +170,10 @@ class StoreSettings {
       address: json['address']?.toString(),
       phone: json['phone']?.toString(),
       email: json['email']?.toString(),
+      tpin: json['tpin']?.toString(),
+      storedDayStartHour: json['dayStartHour'] == null
+          ? null
+          : dayStartHourFrom(json['dayStartHour'], hospitality: false),
       receiptFooter: (json['receiptMessage'] ?? json['receiptFooter'])?.toString(),
       // Anything but the known hospitality value is retail: an unexpected
       // string must not put a shop's till into a mode it cannot use.
@@ -143,6 +182,8 @@ class StoreSettings {
           ? (json['businessTypes'] as List).map((e) => e.toString()).toList()
           : const [],
       pricesIncludeTax: json['pricesIncludeTax'] == true,
+      wholesaleEnabled: (json['wholesaleEnabled'] ?? json['wholesale_enabled']) == true,
+      enableStoreCredit: (json['enableStoreCredit'] ?? json['enable_store_credit']) == true,
       lowStockThreshold:
           double.tryParse(
             '${json['lowStockThreshold'] ?? json['low_stock_threshold'] ?? ''}',
@@ -155,16 +196,21 @@ class StoreSettings {
         'storeName': storeName,
         'currencyCode': currencyCode,
         'currencySymbol': currencySymbol,
+        'currencyPosition': currencyPosition,
         'taxRate': taxRate,
         'taxName': taxName,
         'paymentMethods': paymentMethods.map((e) => e.toJson()).toList(),
         if (address != null) 'address': address,
         if (phone != null) 'phone': phone,
         if (email != null) 'email': email,
+        if (tpin != null) 'tpin': tpin,
+        if (storedDayStartHour != null) 'dayStartHour': storedDayStartHour,
         if (receiptFooter != null) 'receiptFooter': receiptFooter,
         'businessMode': businessMode,
         'businessTypes': businessTypes,
         'pricesIncludeTax': pricesIncludeTax,
+        'wholesaleEnabled': wholesaleEnabled,
+        'enableStoreCredit': enableStoreCredit,
         'lowStockThreshold': lowStockThreshold,
       };
 }

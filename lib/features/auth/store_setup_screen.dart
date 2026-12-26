@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/branding.dart';
 import '../../core/theme.dart';
 import 'auth_controller.dart';
+import '../../shared/app_ui.dart';
 
 /// Opens a shop for an account that has none. A new owner used to be told
 /// there was nothing to do here and sent to the website.
@@ -98,8 +99,7 @@ class _StoreSetupScreenState extends ConsumerState<StoreSetupScreen> {
                   decoration: const InputDecoration(labelText: 'Shop name'),
                 ),
                 const SizedBox(height: AppTokens.s4),
-                const Text('What do you sell? Pick all that apply.',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
+                const SectionLabel('What do you sell? Pick all that apply.'),
                 const SizedBox(height: AppTokens.s2),
                 Wrap(
                   spacing: 8,

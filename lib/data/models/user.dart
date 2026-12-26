@@ -12,6 +12,7 @@ class AppUser {
     this.subscriptionStatus,
     this.subscriptionEndsAt,
     this.subscriptionPlan,
+    this.soldByToken,
   });
 
   final String id;
@@ -32,6 +33,10 @@ class AppUser {
   final String? subscriptionEndsAt; // ISO timestamp
   final String? subscriptionPlan;
 
+  /// Put on each sale. A sale made offline is sent by whoever is signed in
+  /// when the connection returns; this keeps it with the cashier who made it.
+  final String? soldByToken;
+
   /// Parsed end date, or null if absent/unparseable.
   DateTime? get subscriptionEndsAtDate =>
       subscriptionEndsAt == null ? null : DateTime.tryParse(subscriptionEndsAt!);
@@ -50,6 +55,7 @@ class AppUser {
       subscriptionStatus: json['subscriptionStatus']?.toString(),
       subscriptionEndsAt: json['subscriptionEndsAt']?.toString(),
       subscriptionPlan: json['subscriptionPlan']?.toString(),
+      soldByToken: (json['soldByToken'] ?? json['sold_by_token'])?.toString(),
     );
   }
 
@@ -66,6 +72,7 @@ class AppUser {
         if (subscriptionStatus != null) 'subscriptionStatus': subscriptionStatus,
         if (subscriptionEndsAt != null) 'subscriptionEndsAt': subscriptionEndsAt,
         if (subscriptionPlan != null) 'subscriptionPlan': subscriptionPlan,
+        if (soldByToken != null) 'soldByToken': soldByToken,
       };
 
   // ---------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../app_providers.dart';
 import '../../../core/theme.dart';
@@ -7,6 +8,7 @@ import '../../../data/api/api_client.dart';
 import '../../../data/models/open_tab.dart';
 import '../../../data/models/store_settings.dart';
 import '../../../shared/currency.dart';
+import '../../../shared/app_ui.dart';
 
 /// The open bills on the floor.
 ///
@@ -60,7 +62,7 @@ class _OpenTabsDialogState extends ConsumerState<OpenTabsDialog> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = 'No connection — bills are shared between tills, so they need one.';
+        _error = 'Bills are shared between tills, so they need the internet.';
         _loading = false;
       });
     }
@@ -77,7 +79,7 @@ class _OpenTabsDialogState extends ConsumerState<OpenTabsDialog> {
       title: Row(
         children: [
           Expanded(
-            child: Text(_loading || _error != null
+            child: Text(_loading || _error != null || tabs.isEmpty
                 ? 'Open ${noun}s'
                 : '${tabs.length} open ${tabs.length == 1 ? noun : '${noun}s'}'),
           ),
@@ -89,32 +91,26 @@ class _OpenTabsDialogState extends ConsumerState<OpenTabsDialog> {
           IconButton(
             tooltip: 'Refresh',
             onPressed: _loading ? null : _load,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Symbols.refresh_rounded),
           ),
         ],
       ),
       content: SizedBox(
         width: 520,
-        height: 460,
+        height: 400,
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
                 ? _offline(context)
                 : tabs.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(AppTokens.s6),
-                          child: Text(
-                            'No open ${noun}s. Ring up an order, then save it to a $noun to '
-                            'keep it open and add to it later.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: scheme.onSurfaceVariant),
-                          ),
-                        ),
+                    ? EmptyState(
+                        icon: Symbols.receipt_long_rounded,
+                        title: 'No open ${noun}s',
+                        message: 'Ring up an order, then save it to a $noun to keep it open and add to it later.',
                       )
                     : ListView.separated(
                         itemCount: tabs.length,
-                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        separatorBuilder: (_, _) => const SizedBox.shrink(),
                         itemBuilder: (_, i) => _row(context, tabs[i]),
                       ),
       ),
@@ -124,61 +120,30 @@ class _OpenTabsDialogState extends ConsumerState<OpenTabsDialog> {
     );
   }
 
-  Widget _offline(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppTokens.s6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.cloud_off, size: 40, color: scheme.onSurfaceVariant),
-            const SizedBox(height: AppTokens.s3),
-            Text(
-              _error!,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: AppTokens.s2),
-            Text(
-              'You can still ring up and take payment for a sale right now.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
-            ),
-            const SizedBox(height: AppTokens.s4),
-            OutlinedButton(onPressed: _load, child: const Text('Try again')),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _offline(BuildContext context) => EmptyState(
+        icon: Symbols.cloud_off_rounded,
+        title: 'Could not load this',
+        message: '${_error!} You can still ring up and take payment for a sale right now.',
+        action: OutlinedButton(onPressed: _load, child: const Text('Try again')),
+      );
 
   Widget _row(BuildContext context, OpenTab tab) {
-    final scheme = Theme.of(context).colorScheme;
     final busy = tab.isSettling;
     return Opacity(
       opacity: busy ? 0.6 : 1,
-      child: ListTile(
-        // A bill another till is paying stays listed and is simply not
-        // openable: it is still on the floor, and a waiter needs to see where
-        // it went rather than watch it vanish.
-        enabled: !busy,
+      // A bill another till is paying stays listed and is simply not openable:
+      // it is still on the floor, and a waiter needs to see where it went
+      // rather than watch it vanish.
+      child: AppRow(
         onTap: busy ? null : () => Navigator.pop(context, tab),
-        title: Text(tab.label, style: const TextStyle(fontWeight: FontWeight.w800)),
+        title: tab.label,
         subtitle: Text([
           '${_qty(tab.itemCount)} item${tab.itemCount == 1 ? '' : 's'}',
           _age(tab.openedAt),
           if (tab.openedByName != null && tab.openedByName!.isNotEmpty) tab.openedByName!,
           if (busy) 'being paid at another till',
         ].join(' · ')),
-        trailing: Text(
-          formatCurrency(tab.subtotal, widget.settings),
-          style: TextStyle(
-            fontWeight: FontWeight.w800,
-            fontSize: 15,
-            color: scheme.onSurface,
-          ),
-        ),
+        value: formatCurrency(tab.subtotal, widget.settings),
       ),
     );
   }
@@ -236,10 +201,9 @@ class _BillLabelDialogState extends State<BillLabelDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Give it a name so anyone can find it — a table number, or the '
+              'Give it a name so anyone can find it: a table number, or the '
               'customer’s name.',
               style: TextStyle(
-                fontSize: 13,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),

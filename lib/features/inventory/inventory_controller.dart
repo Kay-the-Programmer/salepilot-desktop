@@ -64,11 +64,13 @@ final filteredInventoryProvider = StreamProvider<List<Product>>((ref) {
       } else {
         if (!p.isActive) return false;
       }
-      // Stock filter (only applies to active products)
-      if (filter == StockFilter.outOfStock && p.stock > 0) return false;
+      // Stock filter (only applies to active products). Something made to
+      // order has no stock to run out of, so it is never low or out — the
+      // rule the web's Stock page follows.
+      if (filter == StockFilter.outOfStock && (p.stock > 0 || !p.trackStock)) return false;
       if (filter == StockFilter.lowStock) {
         // out-of-stock is its own bucket
-        if (p.stock <= 0) return false;
+        if (p.stock <= 0 || !p.trackStock) return false;
         if (!isLow(
           stock: p.stock,
           reorderPoint: p.reorderPoint,
@@ -77,7 +79,7 @@ final filteredInventoryProvider = StreamProvider<List<Product>>((ref) {
           return false;
         }
       }
-      if (filter == StockFilter.inStock && p.stock <= 0) return false;
+      if (filter == StockFilter.inStock && p.stock <= 0 && p.trackStock) return false;
       // Search filter
       if (q.isNotEmpty) {
         final hit = p.name.toLowerCase().contains(q) ||
@@ -123,6 +125,7 @@ final inventoryStatsProvider = StreamProvider<InventoryStats>((ref) {
     double value = 0;
     double retail = 0;
     for (final p in products) {
+      if (!p.trackStock) continue;
       if (p.stock <= 0) {
         out++;
       } else if (isLow(

@@ -163,6 +163,8 @@ class ReceiptPrinter {
     StoreSettings settings, {
     String? attendedBy,
   }) async {
+    final lookup = zraLookup;
+    final fiscal = lookup == null ? null : await lookup(sale.transactionId);
     if (connection == PrinterConnection.driver) {
       // No ESC/POS on this path — a rendered page carries no commands, so it
       // can neither cut nor open the drawer.
@@ -171,12 +173,11 @@ class ReceiptPrinter {
         settings,
         attendedBy: attendedBy,
         paperWidth: paperWidth,
+        fiscal: fiscal,
       );
       return printDocument(doc);
     }
 
-    final lookup = zraLookup;
-    final fiscal = lookup == null ? null : await lookup(sale.transactionId);
     await printBytes(buildReceiptEscPos(
       sale,
       settings,

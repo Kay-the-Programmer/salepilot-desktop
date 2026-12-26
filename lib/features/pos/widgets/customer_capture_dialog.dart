@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../core/phone.dart';
 import '../../../app_providers.dart';
@@ -7,6 +8,10 @@ import '../../../core/theme.dart';
 import '../../../data/api/api_client.dart';
 import '../../../data/models/customer.dart';
 import '../cart_controller.dart';
+import '../../../shared/app_ui.dart';
+import '../../../shared/currency.dart';
+import '../../../data/models/store_settings.dart';
+import '../pos_data_controller.dart';
 
 /// Who the sale is for — found, or taken down at the counter and saved.
 ///
@@ -166,12 +171,13 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final settings = ref.watch(posDataProvider.select((s) => s.settings)) ?? StoreSettings();
     final scheme = Theme.of(context).colorScheme;
     final attached = ref.watch(cartProvider).customer;
     final matches = _matches;
 
     return AlertDialog(
-      title: const Text('Customer', style: TextStyle(fontSize: 17)),
+      title: const Text('Customer'),
       content: SizedBox(
         width: 400,
         child: SingleChildScrollView(
@@ -181,7 +187,7 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
             children: [
               Text(
                 widget.reason ?? 'Saved to Customers and put on this sale.',
-                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5),
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
               ),
               const SizedBox(height: AppTokens.s3),
 
@@ -189,12 +195,12 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   decoration: BoxDecoration(
-                    color: scheme.primary.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(8),
+                    color: scheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(AppTokens.radiusMd),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.person, size: 17, color: scheme.primary),
+                      Icon(Symbols.person_rounded, size: 17, color: scheme.primary),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Column(
@@ -203,7 +209,7 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
                             Text(
                               attached.name,
                               style: const TextStyle(
-                                  fontWeight: FontWeight.w700, fontSize: 13),
+                                  fontWeight: FontWeight.w600, fontSize: 13),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -211,7 +217,7 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
                               Text(
                                 attached.phone!,
                                 style: TextStyle(
-                                    color: scheme.onSurfaceVariant, fontSize: 11.5),
+                                    color: scheme.onSurfaceVariant, fontSize: 12),
                               ),
                           ],
                         ),
@@ -226,7 +232,7 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
                                 _name.clear();
                                 setState(() => _error = null);
                               },
-                        child: const Text('Remove', style: TextStyle(fontSize: 12.5)),
+                        child: const Text('Remove'),
                       ),
                     ],
                   ),
@@ -239,11 +245,9 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
                 autofocus: attached == null,
                 keyboardType: TextInputType.phone,
                 textInputAction: TextInputAction.next,
-                style: const TextStyle(fontSize: 13),
                 decoration: const InputDecoration(
                   labelText: 'Phone number',
-                  prefixIcon: Icon(Icons.phone_outlined, size: 17),
-                  isDense: true,
+                  prefixIcon: Icon(Symbols.call_rounded),
                 ),
                 onChanged: (_) => setState(() => _error = null),
               ),
@@ -252,11 +256,9 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
                 controller: _name,
                 textInputAction: TextInputAction.next,
                 textCapitalization: TextCapitalization.words,
-                style: const TextStyle(fontSize: 13),
                 decoration: const InputDecoration(
                   labelText: 'Name',
-                  prefixIcon: Icon(Icons.badge_outlined, size: 17),
-                  isDense: true,
+                  prefixIcon: Icon(Symbols.badge_rounded),
                 ),
                 onChanged: (_) => setState(() => _error = null),
                 onSubmitted: (_) => _save(),
@@ -265,11 +267,9 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
               TextField(
                 controller: _email,
                 keyboardType: TextInputType.emailAddress,
-                style: const TextStyle(fontSize: 13),
                 decoration: const InputDecoration(
                   labelText: 'Email (optional)',
-                  prefixIcon: Icon(Icons.mail_outline, size: 17),
-                  isDense: true,
+                  prefixIcon: Icon(Symbols.mail_rounded),
                 ),
                 onChanged: (_) => setState(() => _error = null),
                 onSubmitted: (_) => _save(),
@@ -277,56 +277,22 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
 
               if (matches.isNotEmpty) ...[
                 const SizedBox(height: AppTokens.s3),
-                Text(
-                  _browsing ? 'Your customers' : 'Already a customer',
-                  style: TextStyle(
-                    color: scheme.onSurfaceVariant,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+                SectionLabel(_browsing ? 'Your customers' : 'Already a customer'),
+                const SizedBox(height: AppTokens.s1),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 220),
                   child: ListView.separated(
                     shrinkWrap: true,
                     itemCount: matches.length,
-                    separatorBuilder: (_, _) =>
-                        Divider(height: 1, color: scheme.outlineVariant),
+                    separatorBuilder: (_, _) => const SizedBox.shrink(),
                     itemBuilder: (_, i) {
                       final c = matches[i];
-                      return ListTile(
-                        dense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                        leading: CircleAvatar(
-                          radius: 15,
-                          backgroundColor: scheme.primary.withValues(alpha: 0.12),
-                          child: Text(
-                            c.name.isNotEmpty ? c.name[0].toUpperCase() : '?',
-                            style: TextStyle(
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                        title: Text(
-                          c.name,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w600, fontSize: 13),
-                        ),
-                        subtitle: Text(
-                          [c.phone, c.email].whereType<String>().join(' · '),
-                          style: const TextStyle(fontSize: 11.5),
-                        ),
-                        trailing: c.storeCredit > 0
-                            ? Text(
-                                c.storeCredit.toStringAsFixed(2),
-                                style: const TextStyle(
-                                  color: AppTokens.brandSuccess,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 11.5,
-                                ),
-                              )
+                      return AppRow(
+                        leading: InitialAvatar(c.name),
+                        title: c.name,
+                        subtitle: Text([c.phone, c.email].whereType<String>().join(' · ')),
+                        below: c.storeCredit > 0
+                            ? Text('${formatCurrency(c.storeCredit, settings)} credit')
                             : null,
                         onTap: _saving ? null : () => _attach(c),
                       );
@@ -341,11 +307,11 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: scheme.errorContainer,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(AppTokens.radiusMd),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.error_outline, size: 16, color: scheme.onErrorContainer),
+                      Icon(Symbols.error_rounded, size: 16, color: scheme.onErrorContainer),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -369,8 +335,7 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
         FilledButton(
           onPressed: _canSave ? _save : null,
           child: _saving
-              ? const SizedBox(
-                  width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              ? const BusyDot()
               : const Text('Save customer'),
         ),
       ],

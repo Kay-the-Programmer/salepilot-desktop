@@ -87,8 +87,8 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         keywords: <String>['menu', 'launcher', 'apps', 'navigation', 'where', 'find', 'owner', 'settings', 'hidden', 'missing'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'Tap **Menu** to see where you can go. The list is short on purpose: the places a shop works in every day, then an **Owner** section for everything you set up once.'),
-          GuideBlock('bullets', items: <String>['**Till** — sell and take payment. **Quotes & invoices** live here too.', '**Stock** — what you have and what is running low. **Buy stock** (suppliers and orders) lives here.', '**Today** — how the shop is doing. Record **Spent money** here. Once you are selling, a **Things to look at** card lists what needs you.', '**Customers** and **Books** — these appear when your shop needs them (see below).', '**Owner** — settings, staff, your plan, your shops, the activity log, help and feedback.']),
-          GuideBlock('p', text: '**Something missing?** A new shop starts with Till, Stock and Today. **Customers** appears once you save your first customer at the till, and **Books** after two weeks of selling. To see everything straight away, tap **Show them now** at the bottom of the menu. Searching the menu always finds every part of SalePilot.'),
+          GuideBlock('bullets', items: <String>['**Till** — sell and take payment. **Quotes & invoices** live here too.', '**Stock** — what you have and what is running low. **Buy stock** (suppliers and orders) lives here.', '**Reports** — how the shop is doing. Record **Spent money** here. Once you are selling, a **Things to look at** card lists what needs you.', '**Customers** and **Books** — these appear when your shop needs them (see below).', '**Owner** — settings, staff, your plan, your shops, the activity log, help and feedback.']),
+          GuideBlock('p', text: '**Something missing?** A new shop starts with Till, Stock and Reports. **Customers** appears once you save your first customer at the till, and **Books** after two weeks of selling. To see everything straight away, tap **Show them now** at the bottom of the menu. Searching the menu always finds every part of SalePilot.'),
         ],
       ),
       GuideArticle(
@@ -106,13 +106,14 @@ const List<GuideSection> kGuideSections = <GuideSection>[
       GuideArticle(
         id: 'getting-around-desktop',
         title: 'Finding your way around',
-        summary: 'The till is the home screen; everything else hangs off the account menu.',
+        summary: 'The sidebar holds the main places; the till has its own menu.',
         keywords: <String>['navigation', 'menu', 'screens'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'This app opens on the till, because that is what it is for. The catalogue of what you sell fills the screen, and the sale you are building sits down the right-hand side.'),
-          GuideBlock('p', text: 'Everything else is behind your name in the top right corner. Choose it to open the account menu:'),
-          GuideBlock('bullets', items: <String>['**Inventory** — stock levels, products, stock takes and deliveries.', '**Sales history** — today\'s and earlier sales, and a second copy of any receipt.', '**Process return** — money back out of the till.', '**Exchange items** — swap goods for other goods.', '**Record payment** — take money against an invoice or an account.', '**Record expense** — petty cash out of the till.', '**Receipt options** — whether a receipt prints by itself after each sale.', '**Receipt printer** — connect and test the printer.', '**Sync diagnostics** — what has been sent to the server and what is still waiting.', '**Keyboard shortcuts** — the keys that save the most time.', '**User guide** — this guide.']),
-          GuideBlock('tip', text: 'The refresh button next to your name pulls down the latest products and prices. The time under it tells you when the catalogue was last updated.'),
+          GuideBlock('p', text: 'The sidebar on the left takes you between the main places. You see the ones your role uses:'),
+          GuideBlock('bullets', items: <String>['**Till** — sell. At the top of it, **Collect** takes money customers owe and **History** shows past sales.', '**Stock** — products, stock levels, deliveries and stock takes.', '**Reports** — how the shop is doing. Cashiers see **My figures** instead.', '**Customers** — who they are, and who owes you.', '**More** — stock take, settings, this guide and signing out.']),
+          GuideBlock('p', text: 'Your initial in the top right corner of the till opens the till\'s own menu: **Cash drawer**, **Process return**, **Exchange items**, **Record expense**, **Receipt options**, **Receipt printer**, **Table codes & offers**, **Sync diagnostics** and **Keyboard shortcuts**.'),
+          GuideBlock('tip', text: 'The refresh button at the top of the till pulls down the latest products and prices. Point at it to see when they were last updated.'),
         ],
       ),
       GuideArticle(
@@ -205,8 +206,9 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         keywords: <String>['credit', 'account', 'owe', 'later', 'debt', 'receivable'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'For a regular you trust — a contractor, a school, a nearby lodge — you can hand over the goods and bill them. The sale is complete, the stock leaves, and the amount sits on that customer\'s account as money owed to you.'),
-          GuideBlock('steps', items: <String>['Put the customer on the sale. You cannot sell on credit to nobody.', 'Choose **Charge**, then choose the on-account or credit option as the payment.', 'The sale completes and their balance goes up by the amount.']),
-          GuideBlock('p', text: 'To collect it later, use **Record payment**: find the customer, type what they are paying, and choose how they paid. Their balance comes down.'),
+          GuideBlock('steps', items: <String>['Put the customer on the sale. You cannot sell on credit to nobody.', 'Choose **Charge**, then the pay later or account option.', 'Choose the day they will pay: 7, 14 or 30 days, or a date of your own. The sale cannot be saved on credit without one.', 'The sale completes and their balance goes up by the amount.']),
+          GuideBlock('p', text: 'Every morning something is due or overdue, SalePilot puts a notification in your shop saying how much to collect and who to start with. To message the customers themselves, turn on **Debt reminders** under **Customers**, **Follow-ups** in the web app.'),
+          GuideBlock('p', text: 'To collect it, choose **Collect** at the top of the till. Whoever should have paid first is on top.'),
           GuideBlock('warn', text: 'Money owed to you is not money you have. Check what customers owe regularly, in the web app, so revenue on paper does not quietly become a debt nobody chases.'),
         ],
       ),
@@ -217,7 +219,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         keywords: <String>['hold', 'park', 'later', 'queue', 'suspend'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'A customer goes back for one more thing and there are three people behind them. Hold the sale instead of making everyone wait.'),
-          GuideBlock('steps', items: <String>['Choose **Hold** (or press **Ctrl + H**). The cart clears and the basket is kept.', 'Serve the next customer normally.', 'To bring it back, open **Held sales** from the top bar and choose it.']),
+          GuideBlock('steps', items: <String>['Choose **Hold** (or press **Ctrl + H**). The cart clears and the basket is kept.', 'Serve the next customer normally.', 'To bring it back, open **Held sales** at the top of the till and choose **Resume**.']),
           GuideBlock('note', text: 'A held sale lives on the device that held it and nothing has been sold yet — no stock has moved and no money is recorded. It is a basket, not a sale.'),
           GuideBlock('p', text: 'A restaurant or bar should use open bills instead of holding sales. A bill has a name, lives on the server, and anybody can add to it or settle it.'),
         ],
@@ -229,7 +231,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         keywords: <String>['refund', 'return', 'money back', 'reverse', 'credit note'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'A refund always starts from the sale it came from. That is what keeps your stock and your takings honest: SalePilot knows what was sold, at what price, with what tax, and puts exactly that back.'),
-          GuideBlock('steps', items: <String>['Open **Process return** from the account menu.', 'Find the original sale.', 'Tick the lines coming back and how many of each.', 'Say how the money is going back.', 'Confirm. The refund is recorded against the original sale and the stock goes back in.']),
+          GuideBlock('steps', items: <String>['Open **Process return** from the menu behind your initial.', 'Find the original sale.', 'Tick the lines coming back and how many of each. Untick **Put back in stock** for anything you cannot sell again.', 'Say how the money is going back.', 'Choose **Refund**. It is recorded against the original sale.']),
           GuideBlock('note', text: 'The refund is worked out on the server from the original sale, not from today\'s prices. If the item has gone up since, the customer still gets back what they paid.'),
           GuideBlock('p', text: 'Your shop can require a manager\'s approval for refunds. If so, a manager types their PIN before the money moves, and their name is recorded against it.'),
           GuideBlock('warn', text: 'Only refund goods you have actually taken back, unless you mean to write them off. The stock goes back on the shelf in SalePilot\'s eyes the moment you confirm.'),
@@ -242,7 +244,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         keywords: <String>['exchange', 'swap', 'replace', 'different size'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'Someone brings back a shirt and wants a different size. That is two things at once: the first shirt comes back, the second one goes out, and only the difference in price changes hands.'),
-          GuideBlock('steps', items: <String>['Open **Exchange items** from the account menu.', 'Find the original sale and tick what is coming back.', 'Add what they are taking instead.', 'SalePilot shows the difference. If they owe more, take it as a normal payment; if you owe them, hand it back.']),
+          GuideBlock('steps', items: <String>['Open **Exchange items** from the menu behind your initial.', 'Find the original sale and tick what is coming back.', 'Add what they are taking instead.', 'SalePilot shows the difference. If they owe more, take it as a normal payment; if you owe them, hand it back.']),
           GuideBlock('note', text: 'Doing it this way keeps both halves on the record. Simply handing over a different shirt would leave your stock wrong on two products at once.'),
         ],
       ),
@@ -253,7 +255,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         keywords: <String>['payment', 'settle', 'invoice', 'account', 'owing', 'collect'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'When a customer comes in to pay off what they owe, that is not a new sale — nothing leaves the shop. Record it as a payment.'),
-          GuideBlock('steps', items: <String>['Choose **Record payment** from the till menu.', 'Find the customer. Their outstanding balance is shown.', 'Type what they are paying and choose how they paid.', 'Confirm. Their balance comes down and the money is recorded as received today.']),
+          GuideBlock('steps', items: <String>['On the web, open **Collect** at the top of the till. On Windows it is in the same place. On Android, open the unpaid sale from the sales history.', 'Find the customer. What they owe and when it was due are shown.', 'Type what they are paying and choose how they paid.', 'Confirm. Their balance comes down and the money is recorded as received today.']),
           GuideBlock('tip', text: 'Take part payments as they come. A customer who pays K200 off a K900 balance should be recorded today, not when the rest arrives.'),
         ],
       ),
@@ -266,8 +268,8 @@ const List<GuideSection> kGuideSections = <GuideSection>[
           GuideBlock('p', text: 'After a sale, the receipt screen offers every way of handing it over:'),
           GuideBlock('bullets', items: <String>['**Print** it to a receipt printer.', '**WhatsApp** it to the customer\'s number, if you put one on the sale.', '**Save as PDF** or share it, which suits a customer who wants it by email.', 'Or close it, if they do not want one.']),
           GuideBlock('p', text: 'The receipt carries your shop name, address, phone and TPIN from the shop\'s settings, the cashier who served them, the items with tax shown, and the payment method.'),
-          GuideBlock('p', text: '**To change what happens automatically** after each sale, open **Receipt options** from the account menu — print every time without asking, show the receipt dialog, or neither.'),
-          GuideBlock('p', text: '**To give somebody a second copy**, open **Sales history** from the account menu, find the sale and print it again.'),
+          GuideBlock('p', text: '**To change what happens automatically** after each sale, open **Settings** under **More**, or **Receipt options** from the menu behind your initial — print every time without asking, show the receipt dialog, or neither.'),
+          GuideBlock('p', text: '**To give somebody a second copy**, choose **History** at the top of the till, find the sale and print it again.'),
         ],
       ),
       GuideArticle(
@@ -277,7 +279,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         keywords: <String>['printer', 'thermal', 'bluetooth', 'usb', 'com port', '58mm', '80mm', 'escpos'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'SalePilot prints to the ordinary thermal receipt printers sold everywhere — the 58mm and 80mm kind that speak ESC/POS.'),
-          GuideBlock('steps', items: <String>['Open **Receipt printer** from the account menu.', 'Choose how the printer is connected — a COM port for a cabled printer, or Bluetooth.', 'Pick the port or the paired printer.', 'Set the paper width to match your roll: 58mm or 80mm.', 'Choose **Test print**. If a slip comes out, you are done.']),
+          GuideBlock('steps', items: <String>['Open **Receipt printer** from the menu behind your initial, or from **Settings** under **More**.', 'Choose how the printer is connected: **USB**, **Windows** for one already set up on the computer, **Bluetooth**, or **Network**.', 'Pick the printer from the list.', 'Set the paper width to match your roll: 58mm or 80mm.', 'Choose **Test print**. If a slip comes out, you are done.']),
           GuideBlock('note', text: 'Printer settings belong to the device, not the shop. Each till sets up its own printer, which is what you want — they are different machines in different places.'),
         ],
       ),
@@ -290,7 +292,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
           GuideBlock('p', text: 'A keyboard is faster than a mouse once your hands know where things are. These work anywhere on the till screen:'),
           GuideBlock('bullets', items: <String>['**Ctrl + Enter** — charge the current sale.', '**Ctrl + H** — hold the current sale.', '**Ctrl + L** — clear the cart.', '**F1** — open sync diagnostics.', '**F2** to **F5** — choose the first four payment methods your shop takes.']),
           GuideBlock('note', text: 'A plug-in or Bluetooth scanner works everywhere except inside a text box, because inside a box its keystrokes are just typing. Click away from the search field if a scan does not register.'),
-          GuideBlock('p', text: 'The same list is in the app under **Keyboard shortcuts** in the account menu.'),
+          GuideBlock('p', text: 'The same list is in the app under **Keyboard shortcuts** in the menu behind your initial.'),
         ],
       ),
       GuideArticle(
@@ -302,7 +304,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
           GuideBlock('p', text: 'A till that stops when the network does is useless, so SalePilot does not stop. Your products and prices are kept on the device, and a sale rung up with no connection is saved there and sent the moment the connection comes back.'),
           GuideBlock('p', text: 'While you are offline, the sync indicator changes and tells you how many things are waiting. Keep selling.'),
           GuideBlock('bullets', items: <String>['**Works offline:** ringing up sales, taking cash, printing receipts, looking up products and prices, holding sales, recording expenses.', '**Needs a connection:** anything shared between people and devices as it happens — opening or settling a table bill, taking a room booking, a mobile-money prompt, loading a report, or adding a staff login.']),
-          GuideBlock('p', text: 'You can see exactly what is waiting in **Sync diagnostics** in the account menu, including anything that failed and why.'),
+          GuideBlock('p', text: 'You can see exactly what is waiting in **Sync diagnostics** in the menu behind your initial, including anything that failed and why.'),
           GuideBlock('warn', text: 'Do not uninstall the app or clear its data while the indicator says there is still something waiting. That queue is on the device, and only the device can send it.'),
           GuideBlock('note', text: 'Every queued sale carries its own identity, so if it is sent twice — a flaky connection, a retry — the server still records exactly one sale. You cannot double up your takings this way.'),
         ],
@@ -322,7 +324,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         keywords: <String>['product', 'add', 'new', 'item', 'create', 'price'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'A product is anything you sell: a bag of mealie meal, an hour of labour, a room for the night. SalePilot needs very little to get started — you can fill in the rest later.'),
-          GuideBlock('steps', items: <String>['Open **Inventory** from the account menu and choose to add a product.', 'Type the **name** as you would say it to a customer.', 'Choose a **category**.', 'Put in the cost price — what you pay for one — and the selling price.', 'Put in how many you have now, and save.']),
+          GuideBlock('steps', items: <String>['Open **Stock** in the sidebar and choose **New product**.', 'Type the **name** as you would say it to a customer.', 'Choose a **category**.', 'Put in the cost price — what you pay for one — and the selling price.', 'Put in how many you have now, and save.']),
           GuideBlock('tip', text: 'The cost price is the one people skip, and it is the most valuable field in the whole app. Without it, SalePilot can tell you your takings but not your profit.'),
         ],
       ),
@@ -371,7 +373,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
           GuideBlock('p', text: 'Every time goods come in, stock has to go up. There are two ways, and which one you use depends on whether you ordered it through SalePilot.'),
           GuideBlock('p', text: '**If you raised a purchase order**, receive the order instead — see the chapter on buying stock. That way the bill and the stock match up by themselves.'),
           GuideBlock('p', text: '**If you just bought it**, add the stock directly:'),
-          GuideBlock('steps', items: <String>['Open **Inventory** and find the product.', 'Use the receive or adjust action on it.', 'Type how many came in. If you received cartons, type the number of cartons and the unit cost and SalePilot works out the total.', 'Save. Stock goes up and the movement is recorded with your name on it.']),
+          GuideBlock('steps', items: <String>['Open **Stock** and choose **Receive stock** at the top, then pick the product. You can also use the menu at the end of its row.', 'Type how many cartons arrived and how many are in each. SalePilot works out the total. For loose items, leave one per carton.', 'Put in the carton price if it changed.', 'Save. Stock goes up and the movement is recorded with your name on it.']),
           GuideBlock('tip', text: 'Do it as the delivery is unpacked, not at the end of the week. Stock figures are only as good as the last time somebody told the truth to the app.'),
         ],
       ),
@@ -382,7 +384,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         keywords: <String>['adjust', 'write off', 'damage', 'expired', 'shrinkage', 'loss', 'correct'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'Stock goes missing for honest reasons — a bottle breaks, milk goes off, something walks out of the door. Record it, because a stock figure you know is wrong is worse than no stock figure at all.'),
-          GuideBlock('steps', items: <String>['Open the product and choose **Adjust Stock**.', 'Choose the reason: damage, expiry, loss, or a correction.', 'Type the number coming out (or going in, for a correction upwards).', 'Save.']),
+          GuideBlock('steps', items: <String>['Open **Stock**, find the product and choose **Adjust stock** from the menu at the end of its row.', 'Choose **Set the count** to type what is really there, or **Add or take away** to type the change.', 'Choose the reason: damage, expiry, loss, or a correction.', 'Save.']),
           GuideBlock('p', text: 'Each adjustment is kept with its reason, the date and who did it, and you can see the whole history on the product. That history is how you notice that one line keeps going missing.'),
           GuideBlock('warn', text: 'Do not fix a wrong stock figure by selling the difference on the till. That records takings you never had and tax you never charged. Use an adjustment.'),
         ],
@@ -394,7 +396,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         keywords: <String>['stock take', 'count', 'audit', 'variance', 'physical'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'However careful you are, the number in the app drifts away from the number on the shelf. A stock take brings them back together.'),
-          GuideBlock('steps', items: <String>['Open **Inventory** and start a stock take.', 'Go round the shop and type what you actually count for each product. Scanning a barcode jumps to that line.', 'Leave anything you have not counted blank.', 'Finalise the count. SalePilot shows you each difference, then sets your stock to the counted figures.']),
+          GuideBlock('steps', items: <String>['Choose **More** in the sidebar, then **Stock take**, and choose **Start counting**.', 'Go round the shop and type what you actually count for each product. Press **Enter** to move to the next one.', 'Leave anything you have not counted blank. **Not counted yet** shows what is left.', 'Choose **Finish stock take**. SalePilot shows you each difference, then sets your stock to the counted figures.']),
           GuideBlock('note', text: 'A stock take can be left open and carried on later, which matters in a shop that cannot close for the afternoon. You can cancel it instead, and nothing changes.'),
           GuideBlock('tip', text: 'Count a few categories at a time, often, rather than the whole shop once a year. You find problems while you can still do something about them.'),
           GuideBlock('warn', text: 'Finalising overwrites the app\'s figures with yours. Count carefully, and look at the differences before you commit.'),
@@ -408,7 +410,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'Running out of the thing that sells best is the most expensive mistake a small shop makes, and it is entirely avoidable.'),
           GuideBlock('p', text: 'On each product, set a **Reorder Point** — the level at which you want to be told. For something you sell ten of a day and which takes three days to arrive, thirty is about right, plus a little to be safe.'),
-          GuideBlock('p', text: 'Anything at or below its reorder point is flagged in **Inventory**, and you can export the low-stock list as a PDF to take to your supplier.'),
+          GuideBlock('p', text: 'Anything at or below its reorder point is marked in **Stock**. Choose **Low stock** at the top to see only those, or **Low-stock report (PDF)** from the menu to take a list to your supplier.'),
           GuideBlock('tip', text: 'Set reorder points on your top twenty lines and leave the rest alone. Twenty useful alerts beat four hundred you learn to ignore.'),
         ],
       ),
@@ -427,7 +429,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         keywords: <String>['customer', 'add', 'new', 'contact', 'phone'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'Most customers get added at the till, which is the right moment — you have them in front of you. You can also add one properly, with everything you know about them.'),
-          GuideBlock('steps', items: <String>['Put the customer on a sale at the till and save them there.', 'Their full record, including what they owe and what they have bought, lives in the web app under **Customers**.']),
+          GuideBlock('steps', items: <String>['Put the customer on a sale at the till and save them there, or open **Customers** in the sidebar and choose **Add customer**.', '**Customers** also shows who owes you. Choose **Owes** to see only them, and **Collect** to take a payment.']),
           GuideBlock('note', text: 'SalePilot matches a phone number on its last nine digits, so a number typed with the country code and the same number typed without it are treated as the same person. You will not end up with two records for one customer because of how it was typed.'),
         ],
       ),
@@ -448,7 +450,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
           GuideBlock('p', text: 'The figures at the top of your dashboard are the health of the shop in five numbers. They are worth understanding properly, because three of them are routinely confused with each other.'),
           GuideBlock('bullets', items: <String>['**Sales** (or revenue) — what you sold, at the price you sold it for, before tax and after discounts. This is not your profit and it is not what is in the drawer.', '**Cost of goods** — what those same goods cost you to buy. This comes from the cost prices on your products.', '**Gross profit** — sales minus cost of goods. This is the money the shop actually generated.', '**Margin** — gross profit as a percentage of sales. Useful because it is comparable between a quiet week and a busy one.', '**Expenses** — rent, wages, transport, airtime. Gross profit minus expenses is what you really made.']),
           GuideBlock('p', text: 'A sale counts on the day you handed over the goods, whether the customer paid cash or took it on account. That is the honest way to measure a shop, but it means your revenue figure and your cash figure will not match — and should not.'),
-          GuideBlock('p', text: 'Change the period with the date picker at the top. Today, this week, this month, or any range you choose.'),
+          GuideBlock('p', text: 'Change the period with the row at the top of **Reports**. **This till only** shows what this computer has sold.'),
           GuideBlock('warn', text: 'If your cost prices are missing or out of date, profit and margin are fiction while sales stays correct. That is the single commonest reason the dashboard looks wrong.'),
         ],
       ),
@@ -459,7 +461,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         keywords: <String>['expense', 'spend', 'cost', 'rent', 'transport', 'petty cash', 'overhead'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'Your takings minus the cost of your goods is not your profit, because the shop costs money to run. Recording expenses is what turns a sales figure into an answer to the question of whether the business is working.'),
-          GuideBlock('steps', items: <String>['Choose **Record expense** from the account menu.', 'Choose what kind of expense it is, type the amount, and say how it was paid.', 'Add a short note and save.']),
+          GuideBlock('steps', items: <String>['On the till, open the menu behind your initial and choose **Record expense**.', 'Choose what kind of expense it is, type the amount, and say how it was paid.', 'Add a short note and save.']),
           GuideBlock('p', text: 'A cost that comes out of the till in cash — a delivery fee, a bag of ice — should be recorded here, not left as a difference in the drawer at cash-up.'),
           GuideBlock('tip', text: 'Record expenses the day they happen. A notebook you write up at month end always ends up missing a third of them, and the third you forget is why your profit looks better than your bank balance.'),
         ],
@@ -491,7 +493,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         keywords: <String>['qr', 'code', 'scan', 'table order', 'menu', 'member', 'birthday', 'points'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'A customer at a table can scan a code, read your menu on their own phone, and send their order straight to your till. Before they can order they give you their name, their number and their birthday, which makes them a member of your shop.'),
-          GuideBlock('steps', items: <String>['Open the account menu at the top right of the till and choose **Table codes & offers**.', 'Switch **Let customers order from their table** on.', 'Add a code for each table — **+ 10 tables** does ten at once.', 'Print them, cut the cards out and stand one on each table.']),
+          GuideBlock('steps', items: <String>['Open the menu behind your initial at the top right of the till and choose **Table codes & offers**.', 'Switch **Let customers order from their table** on.', 'Add a code for each table — **+ 10 tables** does ten at once.', 'Print them, cut the cards out and stand one on each table.']),
           GuideBlock('p', text: '**What a member gets.** Points on everything they pay for, exactly as if you had put them on the sale yourself, and a discount on an order they send in around their birthday. You set that discount under **Birthday reward** — how much, and how many days either side of the day itself.'),
           GuideBlock('p', text: '**Offers.** Anything you publish shows on the menu every member sees when they scan in. An offer is an announcement, not a discount: only the birthday reward comes off an order by itself. If you have SMS set up you can text an offer to the members who agreed to hear about them.'),
           GuideBlock('note', text: 'Members are ordinary customers in your customer list — the same records the till, their history and your messages use. Nothing about them lives in a separate place.'),
@@ -569,7 +571,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         keywords: <String>['sync', 'missing', 'not showing', 'offline', 'queue', 'stuck'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'Work done on a device with no connection sits on that device until it can be sent. Until then, no other device knows about it.'),
-          GuideBlock('steps', items: <String>['Open **Sync diagnostics** from the account menu (or press **F1**). It lists what has been sent and what is still waiting.', 'Get the till onto a working connection and leave the app open for a minute.', 'Use the refresh button beside your name to pull down the latest from the server.']),
+          GuideBlock('steps', items: <String>['Open **Sync diagnostics** from the menu behind your initial on the till (or press **F1**). It lists what has been sent and what is still waiting.', 'Get the till onto a working connection and leave the app open for a minute.', 'Use the refresh button at the top of the till to pull down the latest from the server.']),
           GuideBlock('p', text: 'If something has been sitting in the queue for a long time, it may have been refused — an item that no longer exists, say. The diagnostics screen says why.'),
           GuideBlock('warn', text: 'Do not uninstall the app or clear its data to fix a sync problem. The queue is on the device, and clearing it throws the work away.'),
         ],
@@ -634,8 +636,8 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         summary: 'This app is the till and the stockroom. The rest lives in a browser.',
         keywords: <String>['web app', 'browser', 'elsewhere', 'missing', 'books', 'suppliers'],
         blocks: <GuideBlock>[
-          GuideBlock('p', text: 'This app is deliberately narrow: it is built to be fast and reliable at a counter, so it holds selling, refunds, receipts, stock and your dashboard. Everything else is in the SalePilot web app, signed in with the same email and password.'),
-          GuideBlock('bullets', items: <String>['**The books** — ledger, statements, cash flow, VAT.', '**Suppliers and purchase orders** — placing and receiving orders, supplier bills.', '**Quotes and invoices** — paperwork for business customers.', '**Customers** — the full customer list, accounts, loyalty and the WhatsApp inbox.', '**Staff** — adding logins and setting roles.', '**Settings** — shop details, currency, tax, receipts and payment methods.', '**Plan and billing** — choosing and paying for your plan.', '**Rooms** — rooms and bookings for a lodge.']),
+          GuideBlock('p', text: 'This app is deliberately narrow: it is built to be fast and reliable at a counter, so it holds selling, refunds, receipts, stock, customers and your reports. Everything else is in the SalePilot web app, signed in with the same email and password.'),
+          GuideBlock('bullets', items: <String>['**The books** — ledger, statements, cash flow, VAT.', '**Suppliers and purchase orders** — placing and receiving orders, supplier bills.', '**Quotes and invoices** — paperwork for business customers.', '**Keeping in touch with customers** — loyalty, statements and the WhatsApp inbox.', '**Staff** — adding logins and setting roles.', '**Settings** — shop details, currency, tax, receipts and payment methods.', '**Plan and billing** — choosing and paying for your plan.', '**Rooms** — rooms and bookings for a lodge.']),
           GuideBlock('note', text: 'It is the same shop, not a copy. Anything changed in the browser shows up here on the next refresh.'),
         ],
       ),

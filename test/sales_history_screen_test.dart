@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import 'package:salepilot_desktop/data/models/sale.dart';
 import 'package:salepilot_desktop/data/repositories/sales_repository.dart';
@@ -73,7 +74,7 @@ void main() {
     expect(find.text('Cooking Oil 2L, 2x Sugar 1kg'), findsOneWidget);
     expect(find.textContaining('158.90'), findsOneWidget);
     // Reprinting is the reason for the screen, so it is on the row itself.
-    expect(find.byIcon(Icons.print_outlined), findsOneWidget);
+    expect(find.byIcon(Symbols.print_rounded), findsOneWidget);
   });
 
   testWidgets('keeps the receipt code, demoted to the detail line', (tester) async {
@@ -126,7 +127,7 @@ void main() {
       sale(id: 'SALE-1787044297768-i5f0wxz'),
       sale(id: 'SALE-1787999123456-q7zk4mp'),
     ]);
-    expect(find.byIcon(Icons.print_outlined), findsNWidgets(2));
+    expect(find.byIcon(Symbols.print_rounded), findsNWidgets(2));
 
     await tester.enterText(find.byType(TextField), 'q7zk4mp');
     await tester.pumpAndSettle();

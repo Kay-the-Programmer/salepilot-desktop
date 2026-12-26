@@ -5,6 +5,7 @@ import '../../../app_providers.dart';
 import '../../../core/theme.dart';
 import '../../../data/sync/sync_engine.dart';
 import 'diagnostics_dialog.dart';
+import '../../../shared/app_ui.dart';
 
 class SyncStatusPill extends ConsumerWidget {
   const SyncStatusPill({super.key});
@@ -32,13 +33,12 @@ class SyncStatusPill extends ConsumerWidget {
         },
         borderRadius: BorderRadius.circular(AppTokens.radiusXl),
         child: Tooltip(
-          message: status.lastError ?? 'Click to sync now',
+          message: status.lastError ?? 'Sync now',
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: BoxDecoration(
               color: config.bg,
               borderRadius: BorderRadius.circular(AppTokens.radiusXl),
-              border: Border.all(color: config.fg.withValues(alpha: 0.25)),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -60,8 +60,7 @@ class SyncStatusPill extends ConsumerWidget {
                   style: TextStyle(
                     color: config.fg,
                     fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.2,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
@@ -86,7 +85,7 @@ class SyncStatusPill extends ConsumerWidget {
       return _PillConfig(
         bg: scheme.errorContainer,
         fg: scheme.onErrorContainer,
-        label: s.pending > 0 ? 'Offline · ${s.pending} queued' : 'Offline',
+        label: s.pending > 0 ? 'Offline · ${s.pending} waiting' : 'Offline',
       );
     }
     if (s.phase == SyncPhase.syncing) {
@@ -99,20 +98,20 @@ class SyncStatusPill extends ConsumerWidget {
     if (s.phase == SyncPhase.error) {
       return _PillConfig(
         bg: AppTokens.brandWarning.withValues(alpha: 0.14),
-        fg: AppTokens.brandWarning,
-        label: 'Sync error · ${s.pending} queued',
+        fg: StatusChip.readable(AppTokens.brandWarning, scheme.brightness),
+        label: 'Not syncing · ${s.pending} waiting',
       );
     }
     if (s.pending > 0) {
       return _PillConfig(
         bg: AppTokens.brandWarning.withValues(alpha: 0.12),
-        fg: AppTokens.brandWarning,
-        label: '${s.pending} queued',
+        fg: StatusChip.readable(AppTokens.brandWarning, scheme.brightness),
+        label: '${s.pending} waiting',
       );
     }
     return _PillConfig(
       bg: AppTokens.brandSuccess.withValues(alpha: 0.12),
-      fg: AppTokens.brandSuccess,
+      fg: StatusChip.readable(AppTokens.brandSuccess, scheme.brightness),
       label: 'Synced',
     );
   }

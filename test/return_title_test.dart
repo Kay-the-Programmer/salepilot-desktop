@@ -46,6 +46,6 @@ void main() {
   test('falls back to the receipt number only when the cart is unknown', () {
     // Never the raw transaction id: it is shortened the way a printed receipt
     // shows it.
-    expect(saleGoodsTitle(saleWith(const [])), 'Receipt #SALE-178');
+    expect(saleGoodsTitle(saleWith(const [])), 'Receipt 52-CRKRRWB');
   });
 }

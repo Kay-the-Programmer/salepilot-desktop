@@ -110,10 +110,11 @@ class SubscriptionInfo {
   }
 
   /// Same arithmetic as the server: locked once the end date plus the grace
-  /// window has passed. Null end date is NOT lapsed — see the class doc.
+  /// window has passed. With no end
+  /// date there is no grace to count, so the status alone decides.
   bool get _expiredBeyondGrace {
     final e = endsAt;
-    if (e == null) return false;
+    if (e == null) return _status == 'past_due' || _status == 'past-due';
     return DateTime.now().isAfter(e.add(const Duration(days: graceDays)));
   }
 

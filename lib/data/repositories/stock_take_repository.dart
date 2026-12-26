@@ -36,6 +36,8 @@ class StockTakeRepository {
     final all = await products.listActive();
     final now = DateTime.now().millisecondsSinceEpoch;
     final rows = all
+        // A dish made to order has no shelf to count.
+        .where((p) => p.trackStock)
         .map((p) => StockTakeItemsCompanion.insert(
               productId: p.id,
               productName: p.name,
