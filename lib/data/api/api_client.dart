@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../../core/config.dart';
 import '../../core/logger.dart';
+import 'replay_keys.dart';
 
 class ApiException implements Exception {
   ApiException(this.statusCode, this.message, {this.body});
@@ -87,6 +88,7 @@ class ApiClient {
   }
 
   final Dio _dio;
+  final _replays = ReplayKeys();
 
   String get baseUrl => _dio.options.baseUrl;
   set baseUrl(String url) => _dio.options.baseUrl = url;
@@ -120,14 +122,39 @@ class ApiClient {
     }
   }
 
-  Future<dynamic> post(String path, {Object? body, Map<String, String>? headers}) async {
+  Future<dynamic> _write(
+    String method,
+    String path,
+    Object? body,
+    Map<String, String>? headers,
+  ) async {
+    final write = _replays.signature(method, path, body, headers);
+    final key = write == null ? null : _replays.keyFor(write);
     try {
-      final res = await _dio.post(path, data: body, options: Options(headers: headers));
+      final res = await _dio.request(
+        path,
+        data: body,
+        options: Options(
+          method: method,
+          headers: key == null ? headers : {...?headers, 'X-Idempotency-Key': key},
+        ),
+      );
+      if (write != null) _replays.answered(write);
       return res.data;
     } on DioException catch (e) {
+      if (write != null) {
+        // 429 is also how the server says the first one is still going.
+        final status = e.response?.statusCode;
+        status == null || status == 429 || (status >= 502 && status <= 504)
+            ? _replays.unanswered(write, key!)
+            : _replays.answered(write);
+      }
       throw _wrap(e);
     }
   }
+
+  Future<dynamic> post(String path, {Object? body, Map<String, String>? headers}) =>
+      _write('POST', path, body, headers);
 
   Future<dynamic> put(String path, {Object? body, Map<String, String>? headers}) async {
     try {
@@ -138,14 +165,8 @@ class ApiClient {
     }
   }
 
-  Future<dynamic> patch(String path, {Object? body, Map<String, String>? headers}) async {
-    try {
-      final res = await _dio.patch(path, data: body, options: Options(headers: headers));
-      return res.data;
-    } on DioException catch (e) {
-      throw _wrap(e);
-    }
-  }
+  Future<dynamic> patch(String path, {Object? body, Map<String, String>? headers}) =>
+      _write('PATCH', path, body, headers);
 
   Future<dynamic> delete(String path, {Object? body, Map<String, String>? headers}) async {
     try {

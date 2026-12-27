@@ -73,7 +73,10 @@ class CustomersRepository {
         ),
       ]);
       return created;
-    } on ApiException {
+    } on ApiException catch (e) {
+      // A refusal is the answer. Only no answer at all is saved here.
+      final status = e.statusCode;
+      if (status != null && status < 500 && status != 408 && status != 429) rethrow;
       // Fall back to local-only insert.
       final localId = 'local-${_uuid.v4()}';
       final fallback = Customer(id: localId, name: name, email: email, phone: phone);

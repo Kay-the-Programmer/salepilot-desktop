@@ -16,7 +16,6 @@ class Breakpoints {
 
 extension ResponsiveContext on BuildContext {
   double get screenWidth => MediaQuery.sizeOf(this).width;
-  bool get isCompact => screenWidth < Breakpoints.compact;
   bool get isMedium => screenWidth < Breakpoints.medium;
 }
 

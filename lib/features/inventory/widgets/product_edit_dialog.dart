@@ -9,12 +9,19 @@ import '../../../core/theme.dart';
 import '../../../data/models/category.dart';
 import '../../../data/models/product.dart';
 import 'category_picker_dialog.dart';
+import '../../../core/stock/product_checks.dart';
 import '../../../shared/app_ui.dart';
+import '../checks/past_sales.dart';
+import '../checks/product_draft.dart';
+import '../checks/sheet_parts.dart';
+import '../checks/stock_sheets.dart';
+import '../checks/till_stock_desk.dart';
+import '../../../shared/toast.dart';
 
 /// Edit a product's catalog metadata (name, price, reorder point, etc).
 ///
 /// Intentionally excludes stock and status:
-///   - Stock has its own focused [StockAdjustmentDialog] with reason codes.
+///   - Stock has its own focused stock sheet (`openStockSheet`) with reason codes.
 ///   - Status (archive/unarchive) is a destructive single-action; deserves
 ///     its own confirmation flow.
 ///
@@ -36,19 +43,17 @@ class ProductEditDialog extends ConsumerStatefulWidget {
   ConsumerState<ProductEditDialog> createState() => _ProductEditDialogState();
 }
 
-class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
+class _ProductEditDialogState extends ConsumerState<ProductEditDialog> with CheckGate {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameCtrl;
   late final TextEditingController _skuCtrl;
   late final TextEditingController _barcodeCtrl;
   late final TextEditingController _brandCtrl;
-  late final TextEditingController _priceCtrl;
-  late final TextEditingController _costCtrl;
   late final TextEditingController _reorderCtrl;
   late final TextEditingController _descCtrl;
-  late final TextEditingController _unitsPerBoxCtrl;
-  late final TextEditingController _boxCostCtrl;
-  late String _unitOfMeasure;
+  late final ProductDraft _draft;
+  String? _error;
+  String get _unitOfMeasure => _draft.kg ? 'kg' : 'unit';
   bool _busy = false;
   // null = nothing picked yet (preserve original); empty string = explicit
   // "clear category"; otherwise = newly picked category id.
@@ -64,21 +69,16 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
     _skuCtrl = TextEditingController(text: p.sku);
     _barcodeCtrl = TextEditingController(text: p.barcode ?? '');
     _brandCtrl = TextEditingController(text: p.brand ?? '');
-    _priceCtrl = TextEditingController(text: _fmtNum(p.price));
-    _costCtrl = TextEditingController(
-      text: p.costPrice != null ? _fmtNum(p.costPrice!) : '',
-    );
     _reorderCtrl = TextEditingController(
       text: p.reorderPoint != null ? _fmtNum(p.reorderPoint!) : '',
     );
     _descCtrl = TextEditingController(text: p.description);
-    _unitsPerBoxCtrl = TextEditingController(
-      text: p.unitsPerBox != null ? p.unitsPerBox!.toString() : '',
+    _draft = ProductDraft(
+      name: _nameCtrl,
+      sku: _skuCtrl,
+      barcode: _barcodeCtrl,
+      before: checkItemOf(p),
     );
-    _boxCostCtrl = TextEditingController(
-      text: p.boxCost != null ? _fmtNum(p.boxCost!) : '',
-    );
-    _unitOfMeasure = p.unitOfMeasure;
     _pickedCategoryId = p.categoryId;
   }
 
@@ -93,12 +93,9 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
     _skuCtrl.dispose();
     _barcodeCtrl.dispose();
     _brandCtrl.dispose();
-    _priceCtrl.dispose();
-    _costCtrl.dispose();
+    _draft.dispose();
     _reorderCtrl.dispose();
     _descCtrl.dispose();
-    _unitsPerBoxCtrl.dispose();
-    _boxCostCtrl.dispose();
     super.dispose();
   }
 
@@ -108,13 +105,11 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
         _skuCtrl.text.trim() != p.sku ||
         _barcodeCtrl.text.trim() != (p.barcode ?? '') ||
         _brandCtrl.text.trim() != (p.brand ?? '') ||
-        (double.tryParse(_priceCtrl.text) ?? -1) != p.price ||
-        (double.tryParse(_costCtrl.text)) != p.costPrice ||
+        _draft.priceValue != p.price ||
+        _draft.cost.dirty ||
         (double.tryParse(_reorderCtrl.text)) != p.reorderPoint ||
         _descCtrl.text.trim() != p.description ||
         _unitOfMeasure != p.unitOfMeasure ||
-        (int.tryParse(_unitsPerBoxCtrl.text)) != p.unitsPerBox ||
-        (double.tryParse(_boxCostCtrl.text)) != p.boxCost ||
         _categoryTouched;
   }
 
@@ -128,7 +123,13 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
       Navigator.of(context).pop();
       return;
     }
+    final problem = _draft.cost.problem;
+    setState(() => _error = problem);
+    if (problem != null || !passChecks()) return;
     setState(() => _busy = true);
+    final cost = _draft.costPatch;
+    final desk = ref.read(stockDeskProvider);
+    final before = _draft.before!;
     try {
       await ref.read(productsRepositoryProvider).updateProduct(
             productId: widget.product.id,
@@ -136,37 +137,61 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
             sku: _skuCtrl.text.trim(),
             barcode: _emptyToNull(_barcodeCtrl.text),
             brand: _emptyToNull(_brandCtrl.text),
-            price: double.parse(_priceCtrl.text),
-            costPrice: double.tryParse(_costCtrl.text),
+            price: _draft.priceValue,
+            costPrice: cost == null ? widget.product.costPrice : cost.cost,
             reorderPoint: double.tryParse(_reorderCtrl.text),
             description: _descCtrl.text.trim(),
             unitOfMeasure: _unitOfMeasure,
             categoryId: _categoryTouched
                 ? Value(_emptyToNull(_pickedCategoryId ?? ''))
                 : const Value.absent(),
-            // Pass the box config so the server stays in sync with what the
-            // receive flow has been writing locally.
-            unitsPerBox: Value(int.tryParse(_unitsPerBoxCtrl.text.trim())),
-            boxCost: Value(double.tryParse(_boxCostCtrl.text.trim())),
+            unitsPerBox: Value.absentIfNull(cost?.perCrate),
+            boxCost: Value.absentIfNull(cost?.cratePrice),
           );
-      ref.read(syncEngineProvider).drain();
+      if (cost?.cost == null || before.cost == cost!.cost) {
+        ref.read(syncEngineProvider).drain();
+      } else if (!await desk.send(widget.product.id) && mounted) {
+        await costChanged(context, desk, before, cost.cost!);
+      }
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to update product: $e')),
-        );
+        Toaster.of(context).show('Could not save the product', detail: '$e', problem: true);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  @override
+  List<Check> get checks => _draft.checks(ref.read(stockDeskProvider));
+
+  Future<void> _fix(CheckFix fix) async {
+    if (fix.kind == FixKind.open) {
+      final other = await ref.read(appDatabaseProvider).productById(fix.productId!);
+      if (other == null || !mounted) return;
+      final all = await ref.read(productsRepositoryProvider).watchAll().first;
+      if (!mounted) return;
+      final product = all.where((p) => p.id == other.id).firstOrNull;
+      if (product != null) await ProductEditDialog.show(context, product);
+      return;
+    }
+    setState(() => _draft.apply(fix));
+  }
+
+  /// The checks for some of the boxes, under those boxes.
+  Widget _checksAt(Set<CheckField> at) => checkList(_fix, at: at);
+
+  void _changed() => setState(() => _error = null);
+
   String? _emptyToNull(String s) => s.trim().isEmpty ? null : s.trim();
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    // Compared with everything in the shop, so it has to be here.
+    ref.watch(checkItemsProvider);
+    watchChecks();
     return Dialog(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 640, maxHeight: 700),
@@ -212,6 +237,7 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
           required: true,
           child: TextFormField(
             controller: _nameCtrl,
+            onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(hintText: 'e.g. Coca-Cola 500ml'),
             validator: (v) =>
                 (v == null || v.trim().isEmpty) ? 'Name is required' : null,
@@ -227,6 +253,7 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
                 required: true,
                 child: TextFormField(
                   controller: _skuCtrl,
+                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(hintText: 'COKE-500'),
                   validator: (v) => (v == null || v.trim().isEmpty)
                       ? 'SKU is required'
@@ -240,12 +267,14 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
                 label: 'Barcode',
                 child: TextFormField(
                   controller: _barcodeCtrl,
+                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(hintText: 'Optional'),
                 ),
               ),
             ),
           ],
         ),
+        _checksAt(const {CheckField.name, CheckField.barcode, CheckField.sku}),
         const SizedBox(height: AppTokens.s3),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -271,57 +300,12 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
 
         const SizedBox(height: AppTokens.s5),
         // ─── Section 2: Pricing ───────────────────────────────────────
-        _sectionTitle('Pricing', scheme),
+        _sectionTitle('Cost and price', scheme),
         const SizedBox(height: AppTokens.s3),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: LabeledField(
-                label: 'Selling price',
-                required: true,
-                child: TextFormField(
-                  controller: _priceCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                  ],
-                  decoration: const InputDecoration(hintText: '0.00'),
-                  validator: (v) {
-                    final p = double.tryParse(v ?? '');
-                    if (p == null) return 'Required, must be a number';
-                    if (p < 0) return 'Cannot be negative';
-                    return null;
-                  },
-                ),
-              ),
-            ),
-            const SizedBox(width: AppTokens.s3),
-            Expanded(
-              child: LabeledField(
-                label: 'Cost price',
-                helper: 'For margin reporting',
-                child: TextFormField(
-                  controller: _costCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                  ],
-                  decoration: const InputDecoration(hintText: '0.00'),
-                  validator: (v) {
-                    if (v == null || v.isEmpty) return null;
-                    final p = double.tryParse(v);
-                    if (p == null) return 'Must be a number';
-                    if (p < 0) return 'Cannot be negative';
-                    return null;
-                  },
-                ),
-              ),
-            ),
-          ],
-        ),
+        PastCostNotice(desk: ref.read(stockDeskProvider), productId: widget.product.id),
+        DraftMoney(draft: _draft, desk: ref.read(stockDeskProvider), onChanged: _changed),
+        _checksAt(const {CheckField.price}),
+        ErrorLine(_error),
 
         const SizedBox(height: AppTokens.s5),
         // ─── Section 3: Inventory ─────────────────────────────────────
@@ -330,22 +314,7 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: LabeledField(
-                label: 'Unit',
-                helper: 'How this product is sold',
-                child: SegmentedButton<String>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: 'unit', label: Text('Unit')),
-                    ButtonSegment(value: 'kg', label: Text('Weighed (kg)')),
-                  ],
-                  selected: {_unitOfMeasure},
-                  onSelectionChanged: (s) =>
-                      setState(() => _unitOfMeasure = s.first),
-                ),
-              ),
-            ),
+            Expanded(child: SoldBy(kg: _draft.kg, onChanged: (kg) => setState(() => _draft.kg = kg))),
             const SizedBox(width: AppTokens.s3),
             Expanded(
               child: LabeledField(
@@ -373,63 +342,7 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
         ),
 
         const SizedBox(height: AppTokens.s5),
-        // ─── Section 4: Bulk packaging ────────────────────────────────
-        _sectionTitle('Carton packaging', scheme),
-        const SizedBox(height: AppTokens.s3),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: LabeledField(
-                label: 'Units per carton',
-                helper: 'Used when receiving stock',
-                child: TextFormField(
-                  controller: _unitsPerBoxCtrl,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                  ],
-                  decoration:
-                      const InputDecoration(hintText: 'e.g. 24'),
-                  validator: (v) {
-                    if (v == null || v.isEmpty) return null;
-                    final n = int.tryParse(v);
-                    if (n == null || n <= 0) {
-                      return 'Must be a positive whole number';
-                    }
-                    return null;
-                  },
-                ),
-              ),
-            ),
-            const SizedBox(width: AppTokens.s3),
-            Expanded(
-              child: LabeledField(
-                label: 'Carton price',
-                helper: 'Optional — for margin tracking',
-                child: TextFormField(
-                  controller: _boxCostCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                  ],
-                  decoration: const InputDecoration(hintText: '0.00'),
-                  validator: (v) {
-                    if (v == null || v.isEmpty) return null;
-                    final n = double.tryParse(v);
-                    if (n == null) return 'Must be a number';
-                    if (n < 0) return 'Cannot be negative';
-                    return null;
-                  },
-                ),
-              ),
-            ),
-          ],
-        ),
-
-        const SizedBox(height: AppTokens.s5),
-        // ─── Section 5: Description ───────────────────────────────────
+        // ─── Section 4: Description ───────────────────────────────────
         _sectionTitle('Description', scheme),
         const SizedBox(height: AppTokens.s3),
         TextFormField(
@@ -501,7 +414,7 @@ class _ProductEditDialogState extends ConsumerState<ProductEditDialog> {
         ),
         FilledButton(
           onPressed: _busy ? null : _save,
-          child: _busy ? const BusyDot() : const Text('Save changes'),
+          child: _busy ? const BusyDot() : Text(saveLabel(checksWaiting, 'Save changes')),
         ),
       ],
     );

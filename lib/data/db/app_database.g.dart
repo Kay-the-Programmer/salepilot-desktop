@@ -259,6 +259,17 @@ class $ProductsTable extends Products
     requiredDuringInsert: false,
     defaultValue: const Constant('[]'),
   );
+  static const VerificationMeta _variantGroupIdMeta = const VerificationMeta(
+    'variantGroupId',
+  );
+  @override
+  late final GeneratedColumn<String> variantGroupId = GeneratedColumn<String>(
+    'variant_group_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -284,6 +295,7 @@ class $ProductsTable extends Products
     wholesalePrice,
     priceTiersJson,
     sellPacksJson,
+    variantGroupId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -466,6 +478,15 @@ class $ProductsTable extends Products
         ),
       );
     }
+    if (data.containsKey('variant_group_id')) {
+      context.handle(
+        _variantGroupIdMeta,
+        variantGroupId.isAcceptableOrUnknown(
+          data['variant_group_id']!,
+          _variantGroupIdMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -567,6 +588,10 @@ class $ProductsTable extends Products
         DriftSqlType.string,
         data['${effectivePrefix}sell_packs_json'],
       )!,
+      variantGroupId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}variant_group_id'],
+      ),
     );
   }
 
@@ -620,6 +645,10 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
   final double? wholesalePrice;
   final String priceTiersJson;
   final String sellPacksJson;
+
+  /// Shared by the sizes and colours of one thing, so they are not taken for
+  /// the same product entered twice.
+  final String? variantGroupId;
   const ProductRow({
     required this.id,
     required this.name,
@@ -644,6 +673,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     this.wholesalePrice,
     required this.priceTiersJson,
     required this.sellPacksJson,
+    this.variantGroupId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -691,6 +721,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     }
     map['price_tiers_json'] = Variable<String>(priceTiersJson);
     map['sell_packs_json'] = Variable<String>(sellPacksJson);
+    if (!nullToAbsent || variantGroupId != null) {
+      map['variant_group_id'] = Variable<String>(variantGroupId);
+    }
     return map;
   }
 
@@ -739,6 +772,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
           : Value(wholesalePrice),
       priceTiersJson: Value(priceTiersJson),
       sellPacksJson: Value(sellPacksJson),
+      variantGroupId: variantGroupId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(variantGroupId),
     );
   }
 
@@ -771,6 +807,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       wholesalePrice: serializer.fromJson<double?>(json['wholesalePrice']),
       priceTiersJson: serializer.fromJson<String>(json['priceTiersJson']),
       sellPacksJson: serializer.fromJson<String>(json['sellPacksJson']),
+      variantGroupId: serializer.fromJson<String?>(json['variantGroupId']),
     );
   }
   @override
@@ -800,6 +837,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       'wholesalePrice': serializer.toJson<double?>(wholesalePrice),
       'priceTiersJson': serializer.toJson<String>(priceTiersJson),
       'sellPacksJson': serializer.toJson<String>(sellPacksJson),
+      'variantGroupId': serializer.toJson<String?>(variantGroupId),
     };
   }
 
@@ -827,6 +865,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     Value<double?> wholesalePrice = const Value.absent(),
     String? priceTiersJson,
     String? sellPacksJson,
+    Value<String?> variantGroupId = const Value.absent(),
   }) => ProductRow(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -853,6 +892,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
         : this.wholesalePrice,
     priceTiersJson: priceTiersJson ?? this.priceTiersJson,
     sellPacksJson: sellPacksJson ?? this.sellPacksJson,
+    variantGroupId: variantGroupId.present
+        ? variantGroupId.value
+        : this.variantGroupId,
   );
   ProductRow copyWithCompanion(ProductsCompanion data) {
     return ProductRow(
@@ -899,6 +941,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       sellPacksJson: data.sellPacksJson.present
           ? data.sellPacksJson.value
           : this.sellPacksJson,
+      variantGroupId: data.variantGroupId.present
+          ? data.variantGroupId.value
+          : this.variantGroupId,
     );
   }
 
@@ -927,7 +972,8 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
           ..write('itemKind: $itemKind, ')
           ..write('wholesalePrice: $wholesalePrice, ')
           ..write('priceTiersJson: $priceTiersJson, ')
-          ..write('sellPacksJson: $sellPacksJson')
+          ..write('sellPacksJson: $sellPacksJson, ')
+          ..write('variantGroupId: $variantGroupId')
           ..write(')'))
         .toString();
   }
@@ -957,6 +1003,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     wholesalePrice,
     priceTiersJson,
     sellPacksJson,
+    variantGroupId,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -984,7 +1031,8 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
           other.itemKind == this.itemKind &&
           other.wholesalePrice == this.wholesalePrice &&
           other.priceTiersJson == this.priceTiersJson &&
-          other.sellPacksJson == this.sellPacksJson);
+          other.sellPacksJson == this.sellPacksJson &&
+          other.variantGroupId == this.variantGroupId);
 }
 
 class ProductsCompanion extends UpdateCompanion<ProductRow> {
@@ -1011,6 +1059,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
   final Value<double?> wholesalePrice;
   final Value<String> priceTiersJson;
   final Value<String> sellPacksJson;
+  final Value<String?> variantGroupId;
   final Value<int> rowid;
   const ProductsCompanion({
     this.id = const Value.absent(),
@@ -1036,6 +1085,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     this.wholesalePrice = const Value.absent(),
     this.priceTiersJson = const Value.absent(),
     this.sellPacksJson = const Value.absent(),
+    this.variantGroupId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ProductsCompanion.insert({
@@ -1062,6 +1112,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     this.wholesalePrice = const Value.absent(),
     this.priceTiersJson = const Value.absent(),
     this.sellPacksJson = const Value.absent(),
+    this.variantGroupId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -1092,6 +1143,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     Expression<double>? wholesalePrice,
     Expression<String>? priceTiersJson,
     Expression<String>? sellPacksJson,
+    Expression<String>? variantGroupId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1118,6 +1170,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
       if (wholesalePrice != null) 'wholesale_price': wholesalePrice,
       if (priceTiersJson != null) 'price_tiers_json': priceTiersJson,
       if (sellPacksJson != null) 'sell_packs_json': sellPacksJson,
+      if (variantGroupId != null) 'variant_group_id': variantGroupId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1146,6 +1199,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     Value<double?>? wholesalePrice,
     Value<String>? priceTiersJson,
     Value<String>? sellPacksJson,
+    Value<String?>? variantGroupId,
     Value<int>? rowid,
   }) {
     return ProductsCompanion(
@@ -1172,6 +1226,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
       wholesalePrice: wholesalePrice ?? this.wholesalePrice,
       priceTiersJson: priceTiersJson ?? this.priceTiersJson,
       sellPacksJson: sellPacksJson ?? this.sellPacksJson,
+      variantGroupId: variantGroupId ?? this.variantGroupId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1248,6 +1303,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     if (sellPacksJson.present) {
       map['sell_packs_json'] = Variable<String>(sellPacksJson.value);
     }
+    if (variantGroupId.present) {
+      map['variant_group_id'] = Variable<String>(variantGroupId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1280,6 +1338,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
           ..write('wholesalePrice: $wholesalePrice, ')
           ..write('priceTiersJson: $priceTiersJson, ')
           ..write('sellPacksJson: $sellPacksJson, ')
+          ..write('variantGroupId: $variantGroupId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5538,6 +5597,7 @@ typedef $$ProductsTableCreateCompanionBuilder =
       Value<double?> wholesalePrice,
       Value<String> priceTiersJson,
       Value<String> sellPacksJson,
+      Value<String?> variantGroupId,
       Value<int> rowid,
     });
 typedef $$ProductsTableUpdateCompanionBuilder =
@@ -5565,6 +5625,7 @@ typedef $$ProductsTableUpdateCompanionBuilder =
       Value<double?> wholesalePrice,
       Value<String> priceTiersJson,
       Value<String> sellPacksJson,
+      Value<String?> variantGroupId,
       Value<int> rowid,
     });
 
@@ -5689,6 +5750,11 @@ class $$ProductsTableFilterComposer
 
   ColumnFilters<String> get sellPacksJson => $composableBuilder(
     column: $table.sellPacksJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get variantGroupId => $composableBuilder(
+    column: $table.variantGroupId,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -5816,6 +5882,11 @@ class $$ProductsTableOrderingComposer
     column: $table.sellPacksJson,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get variantGroupId => $composableBuilder(
+    column: $table.variantGroupId,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ProductsTableAnnotationComposer
@@ -5915,6 +5986,11 @@ class $$ProductsTableAnnotationComposer
     column: $table.sellPacksJson,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get variantGroupId => $composableBuilder(
+    column: $table.variantGroupId,
+    builder: (column) => column,
+  );
 }
 
 class $$ProductsTableTableManager
@@ -5971,6 +6047,7 @@ class $$ProductsTableTableManager
                 Value<double?> wholesalePrice = const Value.absent(),
                 Value<String> priceTiersJson = const Value.absent(),
                 Value<String> sellPacksJson = const Value.absent(),
+                Value<String?> variantGroupId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ProductsCompanion(
                 id: id,
@@ -5996,6 +6073,7 @@ class $$ProductsTableTableManager
                 wholesalePrice: wholesalePrice,
                 priceTiersJson: priceTiersJson,
                 sellPacksJson: sellPacksJson,
+                variantGroupId: variantGroupId,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6023,6 +6101,7 @@ class $$ProductsTableTableManager
                 Value<double?> wholesalePrice = const Value.absent(),
                 Value<String> priceTiersJson = const Value.absent(),
                 Value<String> sellPacksJson = const Value.absent(),
+                Value<String?> variantGroupId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ProductsCompanion.insert(
                 id: id,
@@ -6048,6 +6127,7 @@ class $$ProductsTableTableManager
                 wholesalePrice: wholesalePrice,
                 priceTiersJson: priceTiersJson,
                 sellPacksJson: sellPacksJson,
+                variantGroupId: variantGroupId,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

@@ -185,6 +185,7 @@ class _CashDrawerDialogState extends ConsumerState<CashDrawerDialog> {
         try {
           final movements = await _repo.addMovement(s.id,
               type: _moveType, amount: value, reason: reason, overrideId: overrideId);
+          if (!mounted) return;
           setState(() => _session = s.withMovements(movements));
           _moveAmount.clear();
           _moveReason.clear();
@@ -229,6 +230,7 @@ class _CashDrawerDialogState extends ConsumerState<CashDrawerDialog> {
         }
         final closed = await _repo.close(s.id, value,
             notes: _notes.text.trim().isEmpty ? null : _notes.text.trim());
+        if (!mounted) return;
         ref.invalidate(tillOpenProvider);
         setState(() {
           _session = closed;

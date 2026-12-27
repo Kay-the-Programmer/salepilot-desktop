@@ -181,9 +181,6 @@ class SubscriptionInfo {
   /// [warnWithinDays] days of the period, and right through the grace days.
   bool get shouldWarn => access == SubscriptionAccess.grace;
 
-  /// Kept for callers that only wanted the pre-expiry heads-up.
-  bool get nearingExpiry => shouldWarn && !_expired;
-
   String get _subject => _onTrial ? 'free trial' : 'subscription';
 
   /// Operator-facing one-liner about the current state.

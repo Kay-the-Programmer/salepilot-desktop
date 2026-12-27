@@ -13,6 +13,7 @@ import '../../../data/models/store_settings.dart';
 import '../../../shared/tap_guard.dart';
 import '../table_tent_pdf.dart';
 import '../../../shared/app_ui.dart';
+import '../../../shared/toast.dart';
 
 /// Setting up table ordering: the codes customers scan, the offers they see,
 /// and the members it brings in.
@@ -96,9 +97,9 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
     }
   }
 
-  void _say(String message) {
+  void _say(String message, {bool bad = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    Toaster.of(context).show(message, problem: bad);
   }
 
   // --- The switch ------------------------------------------------------
@@ -111,12 +112,12 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
       if (!mounted) return;
       setState(() => _qr = saved);
       _say(on
-          ? 'Table ordering is on. Customers who scan a code can order.'
-          : 'Table ordering is off. The codes stop working until you switch it back on.');
+          ? 'Table ordering is on\nCustomers who scan a code can order.'
+          : 'Table ordering is off\nThe codes stop working until you switch it back on.');
     } catch (e) {
       if (!mounted) return;
       setState(() => _qr = before);
-      _say(e is ApiException ? e.message : 'That did not save.');
+      _say(e is ApiException ? e.message : 'That did not save.', bad: true);
     }
   }
 
@@ -136,7 +137,7 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
       setState(() => _qr = saved);
       _say('Saved.');
     } catch (e) {
-      _say(e is ApiException ? e.message : 'That did not save.');
+      _say(e is ApiException ? e.message : 'That did not save.', bad: true);
     }
   }
 
@@ -159,7 +160,7 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
           : '${made.codes.length} code${made.codes.length == 1 ? '' : 's'} added.');
       await _load();
     } catch (e) {
-      _say(e is ApiException ? e.message : 'Those codes were not created.');
+      _say(e is ApiException ? e.message : 'Those codes were not created.', bad: true);
     }
   }
 
@@ -175,7 +176,7 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
       _say(made.codes.isEmpty ? 'A live code is already called that.' : 'Added ${label.trim()}.');
       await _load();
     } catch (e) {
-      _say(e is ApiException ? e.message : 'That code was not created.');
+      _say(e is ApiException ? e.message : 'That code was not created.', bad: true);
     }
   }
 
@@ -188,10 +189,10 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
     try {
       await ref.read(qrOrdersRepositoryProvider).updateCode(code.id, label: label.trim());
       if (!mounted) return;
-      _say('Renamed. The printed code still works.');
+      _say('Renamed\nThe printed code still works.');
       await _load();
     } catch (e) {
-      _say(e is ApiException ? e.message : 'That did not save.');
+      _say(e is ApiException ? e.message : 'That did not save.', bad: true);
     }
   }
 
@@ -201,16 +202,16 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
       if (!mounted) return;
       _say(active
           ? '${code.label} works again.'
-          : '${code.label} is retired. Scanning it now shows nothing.');
+          : '${code.label} is retired\nScanning it now shows nothing.');
       await _load();
     } catch (e) {
-      _say(e is ApiException ? e.message : 'That did not save.');
+      _say(e is ApiException ? e.message : 'That did not save.', bad: true);
     }
   }
 
   Future<void> _print(List<QrOrderCode> codes) async {
     if (codes.isEmpty) {
-      _say('No codes to print yet.');
+      _say('No codes to print yet.', bad: true);
       return;
     }
     final doc = await buildTableTentsPdf(
@@ -276,10 +277,10 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
           .read(qrOrdersRepositoryProvider)
           .createPromotion(title: result.title, body: result.body);
       if (!mounted) return;
-      _say('Offer published. Members see it when they scan in.');
+      _say('Offer published\nMembers see it when they scan in.');
       await _load();
     } catch (e) {
-      _say(e is ApiException ? e.message : 'That offer was not published.');
+      _say(e is ApiException ? e.message : 'That offer was not published.', bad: true);
     }
   }
 
@@ -291,7 +292,7 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
       if (!mounted) return;
       await _load();
     } catch (e) {
-      _say(e is ApiException ? e.message : 'That did not save.');
+      _say(e is ApiException ? e.message : 'That did not save.', bad: true);
     }
   }
 
@@ -324,7 +325,7 @@ class _TableCodesDialogState extends ConsumerState<TableCodesDialog> with TapGua
           : 'Sent to $sent member${sent == 1 ? '' : 's'}.');
       await _load();
     } catch (e) {
-      _say(e is ApiException ? e.message : 'Those texts did not go out.');
+      _say(e is ApiException ? e.message : 'Those texts did not go out.', bad: true);
     }
   }
 

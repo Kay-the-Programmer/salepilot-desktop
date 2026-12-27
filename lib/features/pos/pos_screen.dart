@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
+import '../../data/repositories/sales_repository.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -55,6 +57,7 @@ import 'widgets/table_orders_dialog.dart';
 import 'widgets/sync_status_pill.dart';
 import 'widgets/zra_status_pill.dart';
 import '../../shared/app_ui.dart';
+import '../../shared/toast.dart';
 
 class PosScreen extends ConsumerStatefulWidget {
   const PosScreen({super.key});
@@ -187,17 +190,10 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       if (prev == null || next.arrivalTick <= prev.arrivalTick || n == null) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          width: 420,
-          duration: const Duration(seconds: 5),
-          content: Text(
-            n.message.isEmpty ? n.title : '${n.title} — ${n.message}',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
+      Toaster.of(context).show(
+        n.title,
+        detail: n.message,
+        icon: Symbols.notifications_rounded,
       );
     });
 
@@ -248,10 +244,18 @@ class _PosScreenState extends ConsumerState<PosScreen> {
               // load (no cached data yet) blocks the catalog area itself.
               loading: data.loading || data.refreshing,
               lastUpdated: data.lastUpdated,
-              onHeldSales: () => _withModal(() => showDialog(
-                    context: context,
-                    builder: (_) => const HeldSalesDialog(),
-                  )),
+              onHeldSales: () => _withModal(() async {
+                final before = ref.read(cartProvider).items.isEmpty;
+                final bill = await showDialog<OpenTab>(
+                  context: context,
+                  builder: (_) => const HeldSalesDialog(),
+                );
+                // A sale was brought back into an empty till: it pays the bill
+                // it was held with, or none.
+                if (!mounted || !before || ref.read(cartProvider).items.isEmpty) return;
+                _releaseCartOrders();
+                setState(() => _activeTab = bill);
+              }),
               // A venue works from the bills on the floor, so they get their
               // own button rather than hiding in the account menu. Held sales
               // stay available for a till with no connection.
@@ -484,27 +488,22 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     // because another till may take the order in the meantime.
     final hadOrders = _cartOrderIds.isNotEmpty;
     _releaseCartOrders();
+    // Left set, the next customer's sale closed this table's bill unpaid.
+    final tab = _activeTab;
+    setState(() => _activeTab = null);
     ref.read(cartProvider.notifier).clear();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: const Text('Cart cleared'),
-          duration: const Duration(seconds: 5),
-          persist: false,
-          action: hadOrders
-              ? null
-              : SnackBarAction(
-                  label: 'Undo',
-                  onPressed: () {
-                    // Not over a sale that has been started since.
-                    if (ref.read(cartProvider).items.isEmpty) {
-                      ref.read(cartProvider.notifier).restore(before);
-                    }
-                  },
-                ),
-        ),
-      );
+    Toaster.of(context).show(
+      'Cart cleared',
+      action: hadOrders
+          ? null
+          : ToastAction('Undo', () {
+              // Not over a sale that has been started since.
+              if (ref.read(cartProvider).items.isEmpty) {
+                ref.read(cartProvider.notifier).restore(before);
+                if (mounted) setState(() => _activeTab = tab);
+              }
+            }),
+    );
   }
 
   Map<ShortcutActivator, VoidCallback> _shortcuts(StoreSettings settings) {
@@ -523,7 +522,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         // first, or the sale is banked with no cash received against it.
         if (settings.isCashMethod(cart.paymentMethod) && cart.cashReceived < cart.totals().total) {
           _cashFocus.requestFocus();
-          _say('Enter the cash received first.');
+          _say('Enter the cash received first.', bad: true);
           return;
         }
         _charge(settings);
@@ -591,14 +590,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         : (matches.length == 1 ? matches.first : null);
 
     if (pick == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(matches.isEmpty
+      Toaster.of(context).show(matches.isEmpty
               ? 'No product matches “$q”'
-              : '${matches.length} matches — keep typing, or tap one'),
-          duration: const Duration(milliseconds: 1400),
-        ),
-      );
+              : '${matches.length} matches\nKeep typing, or tap one.');
       return;
     }
 
@@ -608,17 +602,24 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     _query.value = '';
   }
 
+  /// The first thing into an empty till is a new sale. A bill or a table order
+  /// whose lines were all taken out must not be closed by it.
+  void _startIfEmpty() {
+    if (ref.read(cartProvider).items.isNotEmpty) return;
+    _releaseCartOrders();
+    if (_activeTab != null) setState(() => _activeTab = null);
+  }
+
   void _addProduct(Product product, {double? units}) {
     final settings = ref.read(posDataProvider).settings ?? StoreSettings();
+    _startIfEmpty();
     final err = ref.read(cartProvider.notifier).addProduct(product, units: units);
     if (err == 'Out of stock') {
       _withModal(() => OutOfStockDialog.show(context, product, settings));
       return;
     }
     if (err != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${product.name}: $err'), duration: const Duration(seconds: 2)),
-      );
+      Toaster.of(context).show('${product.name}: $err', problem: true);
       return;
     }
     // Low-stock check: fire once when crossing the reorder threshold.
@@ -651,16 +652,11 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     final pack = product == null && settings.wholesaleEnabled ? packForCode(products, trimmed) : null;
     if (pack != null) {
       _addProduct(pack.product, units: pack.pack.units);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Added: 1 × ${pack.pack.name} of ${pack.product.name}'),
-        duration: const Duration(seconds: 2),
-      ));
+      Toaster.of(context).show('Added: 1 × ${pack.pack.name} of ${pack.product.name}');
       return;
     }
     if (product == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No product for code "$trimmed"'), duration: const Duration(seconds: 2)),
-      );
+      Toaster.of(context).show('No product for code "$trimmed"', problem: true);
       return;
     }
     _addProduct(product);
@@ -668,7 +664,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
   void _attachCard(String number) {
     if (number.isEmpty) {
-      _say('That card could not be read. Key the number in instead.');
+      _say('That card could not be read\nKey the number in instead.', bad: true);
       return;
     }
     final cart = ref.read(cartProvider.notifier);
@@ -693,14 +689,13 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     if (cart.items.isEmpty) return;
     // Snapshot the cart and clear it synchronously, so a rapid second tap (or
     // Ctrl+H) sees an empty cart and can't hold the same items twice.
-    final cartJson = HeldCart.encode(cart);
+    final cartJson = HeldCart.encode(cart, bill: _activeTab);
     ref.read(cartProvider.notifier).clear();
+    setState(() => _activeTab = null);
     _releaseCartOrders();
     await ref.read(appDatabaseProvider).addHeldSale(cartJson);
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sale held'), duration: Duration(seconds: 1)),
-      );
+      Toaster.of(context).show('Sale held');
     }
   }
 
@@ -715,7 +710,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     if (_processing) return;
     final cart = ref.read(cartProvider);
     if (cart.items.isEmpty) {
-      _say('Nothing to put on a bill yet.');
+      _say('Nothing to put on a bill yet.', bad: true);
       return;
     }
 
@@ -729,9 +724,24 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       if (label == null || label.trim().isEmpty) return;
     }
 
-    final lines = [
-      for (final i in cart.items) {'productId': i.productId, 'quantity': i.quantity},
-    ];
+    // A cart that came off this bill is mostly on it already. Sent whole, the
+    // table was charged for everything twice.
+    final items = [for (final i in cart.items) (productId: i.productId, quantity: i.quantity)];
+    final lines = existing == null
+        ? [for (final i in items) {'productId': i.productId, 'quantity': i.quantity}]
+        : existing.newIn(items);
+    if (lines == null) {
+      _say(
+        'Something from ${existing!.label} was taken out of the cart\n'
+        'Clear the cart, then add the new items on their own.',
+        bad: true,
+      );
+      return;
+    }
+    if (lines.isEmpty) {
+      _say('Everything here is already on ${existing!.label}.');
+      return;
+    }
 
     setState(() => _processing = true);
     try {
@@ -746,11 +756,11 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       setState(() => _activeTab = null);
       _say('Saved to ${tab.label}.');
     } on ApiException catch (e) {
-      _say(e.message);
+      _say(e.message, bad: true);
     } catch (_) {
       // Bills are shared, so they are online only — say which it is rather
       // than letting the waiter think the order was saved.
-      _say('No connection — the order was not saved to a bill.');
+      _say('Not saved to a bill\nNo connection. The order is still in the cart.', bad: true);
     } finally {
       if (mounted) setState(() => _processing = false);
     }
@@ -763,7 +773,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   /// is charged.
   Future<void> _openBills(StoreSettings settings) async {
     if (ref.read(cartProvider).items.isNotEmpty) {
-      _say('Finish or clear the current sale first.');
+      _say('Finish or clear the current sale first.', bad: true);
       return;
     }
     final picked = await showDialog<OpenTab>(
@@ -809,14 +819,29 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   /// first, or when there is no connection — in both cases no sale is posted.
   Future<bool> _claimBill(OpenTab tab) async {
     try {
-      await ref.read(tabsRepositoryProvider).claim(tab.id);
-      return true;
+      final repo = ref.read(tabsRepositoryProvider);
+      final now = await repo.claim(tab.id);
+      if (mapEquals(now.lines, tab.lines)) return true;
+      // Another till added a round after this one read the bill. Charged as it
+      // stands, that round would be closed with the bill and never paid.
+      await _handBackBill(tab);
+      _say('${tab.label} has changed\nClear the cart and open the bill again.', bad: true);
+      return false;
     } on ApiException catch (e) {
-      _say(e.message);
+      _say(e.message, bad: true);
       return false;
     } catch (_) {
-      _say('No connection — a shared bill cannot be settled offline.');
+      _say('No connection\nA shared bill cannot be settled offline.', bad: true);
       return false;
+    }
+  }
+
+  /// No sale happened, so the table must not be left "being paid".
+  Future<void> _handBackBill(OpenTab tab) async {
+    try {
+      await ref.read(tabsRepositoryProvider).release(tab.id);
+    } catch (_) {
+      // Any till can release it.
     }
   }
 
@@ -839,9 +864,10 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       }
     }
     // Named, with the sale, so it can be finished by hand rather than guessed
-    // at. The bill is deliberately left on the till so it is not forgotten.
-    _say('The sale is saved, but ${tab.label} still shows as open. Settle it against sale $saleId.',
-        seconds: 10);
+    // at. Off this till: the next sale here is somebody else's.
+    if (mounted) setState(() => _activeTab = null);
+    _say('${tab.label} still shows as open\nThe sale is saved. Settle the bill against sale $saleId.',
+        bad: true, keep: true);
   }
 
   // --- Orders customers send in themselves -----------------------------
@@ -909,8 +935,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
       if (intoTab) {
         _say(
-          '${order.tableLabel} — added to the '
-          '${settings.billNoun.toLowerCase()}. Open bills to take payment.',
+          '${order.tableLabel} added to the '
+          '${settings.billNoun.toLowerCase()}\nOpen bills to take payment.',
         );
         return true;
       }
@@ -920,19 +946,20 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       // were promised as the sale's discount.
       _loadOrderIntoCart(taken.order);
       _cartOrderIds.add(taken.order.id);
-      _say('${order.tableLabel} is on the till. Take payment to finish it.');
+      _say('${order.tableLabel} is on the till\nTake payment to finish it.');
       return true;
     } on ApiException catch (e) {
-      _say(e.message);
+      _say(e.message, bad: true);
       return false;
     } catch (_) {
-      _say('No connection — table orders are shared, so they need one.');
+      _say('No connection\nTable orders are shared, so they need one.', bad: true);
       return false;
     }
   }
 
   void _loadOrderIntoCart(CustomerOrder order) {
     final products = ref.read(posDataProvider).products;
+    _startIfEmpty();
     final cart = ref.read(cartProvider.notifier);
     for (final line in order.items) {
       final match = products.where((p) => p.id == line.productId).toList();
@@ -1012,9 +1039,10 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       }
       if (!done) {
         _say(
-          'Paid, but a table order still shows as waiting. '
-          'Settle it against sale $saleId.',
-          seconds: 10,
+          'A table order still shows as waiting\n'
+          'It is paid. Settle it against sale $saleId.',
+          bad: true,
+          keep: true,
         );
       }
     }
@@ -1057,19 +1085,17 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       await printer.printBytes(bytes);
       _say('Bill printed for ${fresh.label}.');
     } on ApiException catch (e) {
-      _say(e.message);
+      _say(e.message, bad: true);
     } catch (e) {
-      _say('Could not print the bill: $e');
+      _say('Could not print the bill\n$e', bad: true);
     } finally {
       _printingBill = false;
     }
   }
 
-  void _say(String message, {int seconds = 2}) {
+  void _say(String message, {bool bad = false, bool keep = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: Duration(seconds: seconds)),
-    );
+    Toaster.of(context).show(message, problem: bad, keep: keep);
   }
 
   /// Ask a manager, if this store's limits put the discount out of the
@@ -1219,7 +1245,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         return;
       }
 
-      await salesRepo.finalizeSale(sale);
+      await _bank(salesRepo, sale, tab);
 
       // Close the loop on an exchange: the return recorded the full value of
       // what came back, and only now is it known how much of that the
@@ -1260,12 +1286,20 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       // the till for them to change the discount or fetch a manager.
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Sale failed: $e')),
-        );
+        Toaster.of(context).show('Sale failed', detail: '$e', problem: true);
       }
     } finally {
       if (mounted) setState(() => _processing = false);
+    }
+  }
+
+  /// Save the sale here, or hand its bill back if that fails.
+  Future<void> _bank(SalesRepository sales, Sale sale, OpenTab? tab) async {
+    try {
+      await sales.finalizeSale(sale);
+    } catch (_) {
+      if (tab != null) await _handBackBill(tab);
+      rethrow;
     }
   }
 
@@ -1330,7 +1364,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       final tab = _activeTab;
       if (tab != null && !await _claimBill(tab)) return false;
 
-      await salesRepo.finalizeSale(sale);
+      await _bank(salesRepo, sale, tab);
       // Goods have left, so the order is fulfilled — whether the money comes
       // now or later.
       if (tab != null) {
@@ -1345,14 +1379,11 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       _query.value = '';
 
       if (!mounted) return true;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Invoiced ${formatCurrency(totals.total, settings)} to ${sale.customerName}',
-          ),
-        ),
+      Toaster.of(context).show(
+        'Invoiced ${formatCurrency(totals.total, settings)}',
+        detail: 'To ${sale.customerName}.',
       );
-      await _finishReceipt(sale, settings);
+      await _finishReceipt(sale, settings, invoiced: true);
       // The sale is on the books either way — the receipt step is after the
       // fact and must not read as a failure.
       return true;
@@ -1362,9 +1393,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       return false;
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Invoice failed: $e')),
-        );
+        Toaster.of(context).show('Invoice failed', detail: '$e', problem: true);
       }
       return false;
     } finally {
@@ -1375,7 +1404,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   /// What happens once the sale is banked, per the till's own preference
   /// ([AppPrefs.receiptMode]). A counter that never prints shouldn't have to
   /// dismiss a dialog on every customer.
-  Future<void> _finishReceipt(Sale sale, StoreSettings settings) async {
+  Future<void> _finishReceipt(Sale sale, StoreSettings settings, {bool invoiced = false}) async {
     final mode = ref.read(appPrefsProvider).receiptMode;
     final attendedBy = ref.read(authStateProvider).session?.user.name;
 
@@ -1407,21 +1436,18 @@ class _PosScreenState extends ConsumerState<PosScreen> {
           // banked. Offer the receipt on screen instead, and say what went
           // wrong so the counter can fix it rather than guess.
           if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(e is PrintFailure ? e.message : 'Could not print the receipt'),
-              action: SnackBarAction(label: 'Show', onPressed: openDialog),
-            ),
+          Toaster.of(context).show(
+            e is PrintFailure ? e.message : 'Could not print the receipt',
+            problem: true,
+            action: ToastAction('Show', openDialog),
           );
         }
       case ReceiptMode.skip:
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Sale complete · ${formatCurrency(sale.total, settings)}'),
-            duration: const Duration(milliseconds: 1600),
-            action: SnackBarAction(label: 'Receipt', onPressed: openDialog),
-          ),
+        Toaster.of(context).show(
+          '${invoiced ? 'Invoiced' : 'Sale complete ·'} ${formatCurrency(sale.total, settings)}',
+          detail: invoiced ? 'To ${sale.customerName}.' : null,
+          action: ToastAction('Receipt', openDialog),
         );
     }
   }
@@ -1462,13 +1488,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       final record = await ReturnFormDialog.show(context, sale, settings);
       if (record == null) return;
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Refunded ${formatCurrency(record.refundAmount, settings)} · ${refundMethodLabel(record.refundMethod)}',
-          ),
-          duration: const Duration(seconds: 3),
-        ),
+      Toaster.of(context).show(
+        'Refunded ${formatCurrency(record.refundAmount, settings)}',
+        detail: refundMethodLabel(record.refundMethod),
       );
     } finally {
       _modalOpen = false;
@@ -1495,13 +1517,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
             fromSaleId: sale.transactionId,
             returnId: result.returnId,
           );
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Exchange credit ${formatCurrency(result.credit, settings)} — ring up the replacement items',
-          ),
-          duration: const Duration(seconds: 4),
-        ),
+      Toaster.of(context).show(
+        'Exchange credit ${formatCurrency(result.credit, settings)}',
+        detail: 'Ring up the replacement items.',
       );
     } finally {
       _modalOpen = false;

@@ -4,6 +4,7 @@ import '../../app_providers.dart';
 import '../../core/reorder.dart';
 import '../pos/pos_data_controller.dart';
 import '../../data/models/product.dart';
+import 'checks/till_stock_desk.dart';
 
 enum StockFilter {
   all,
@@ -11,6 +12,9 @@ enum StockFilter {
   outOfStock,
   inStock,
   archived,
+
+  /// Only what has a mistake in it. Reached from the panel that counts them.
+  needsLook,
 }
 
 class InventoryState {
@@ -53,6 +57,8 @@ final filteredInventoryProvider = StreamProvider<List<Product>>((ref) {
   final storeThreshold =
       ref.watch(posDataProvider).settings?.lowStockThreshold ?? 0;
 
+  final issues = filter == StockFilter.needsLook ? ref.watch(productIssuesProvider) : null;
+
   // Use watchAll so archived products can be surfaced in their own filter.
   return repo.watchAll().map((products) {
     final q = query.trim().toLowerCase();
@@ -64,6 +70,7 @@ final filteredInventoryProvider = StreamProvider<List<Product>>((ref) {
       } else {
         if (!p.isActive) return false;
       }
+      if (issues != null && !issues.containsKey(p.id)) return false;
       // Stock filter (only applies to active products). Something made to
       // order has no stock to run out of, so it is never low or out — the
       // rule the web's Stock page follows.
@@ -111,8 +118,6 @@ class InventoryStats {
 
   /// Stock at selling price — what it brings in if it all sells.
   final double totalRetailValue;
-
-  double get potentialProfit => totalRetailValue - totalStockValue;
 }
 
 final inventoryStatsProvider = StreamProvider<InventoryStats>((ref) {

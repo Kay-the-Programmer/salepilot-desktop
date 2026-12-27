@@ -1,7 +1,7 @@
 /// Collect: who owes the shop, and how a payment is shared across what they
 /// owe.
 ///
-/// Kept byte-for-byte identical in the phone app
+/// Kept identical, but for the path to core/money.dart, in the phone app
 /// (`salepilot_mobile_v2/lib/features/customers/domain/owing.dart`) and the
 /// Windows till (`salepilot-desktop/lib/data/models/owing.dart`). Mirrors the
 /// web's `components/sales/collectModel.ts` and the allocation in
@@ -9,10 +9,10 @@
 /// with `POST /customers/:id/payments`: oldest due date first.
 library;
 
+import '../../core/money.dart';
+
 double _num(Object? v) =>
     v is num ? v.toDouble() : double.tryParse('${v ?? ''}') ?? 0;
-
-double _round2(double n) => (n * 100).roundToDouble() / 100;
 
 String? _text(Object? v) {
   final t = '${v ?? ''}'.trim();
@@ -145,8 +145,8 @@ int? daysBetween(String from, String to) {
       .where((i) => i.dueOn.compareTo(o.today) < 0)
       .toList();
   return (
-    owed: _round2(o.customers.fold<double>(0, (a, c) => a + c.owed)),
-    overdue: _round2(lateInvoices.fold<double>(0, (a, i) => a + i.owed)),
+    owed: round2(o.customers.fold<double>(0, (a, c) => a + c.owed)),
+    overdue: round2(lateInvoices.fold<double>(0, (a, i) => a + i.owed)),
     late: lateInvoices.length,
   );
 }
@@ -174,12 +174,12 @@ List<({OwingInvoice invoice, double take})> allocatePayment(
   List<OwingInvoice> invoices,
   double amount,
 ) {
-  var left = _round2(amount);
+  var left = round2(amount);
   return [
     for (final i in invoices)
       () {
         final take = left <= 0 ? 0.0 : (i.owed < left ? i.owed : left);
-        left = _round2(left - take);
+        left = round2(left - take);
         return (invoice: i, take: take);
       }(),
   ];

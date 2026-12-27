@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../app_providers.dart';
 import '../../core/theme.dart';
+import '../../core/stock/product_checks.dart';
 import '../../data/db/app_database.dart';
 import '../../data/repositories/stock_take_repository.dart';
 import '../../shared/tap_guard.dart';
 import '../../shared/app_ui.dart';
+import '../../shared/toast.dart';
+import 'checks/sheet_parts.dart' show numbersOnly;
+import 'checks/till_stock_desk.dart';
 
 /// Stock take (cycle count) screen.
 ///
@@ -105,9 +108,13 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
   // Active session UI
   // ──────────────────────────────────────────────────────────────────────
   Widget _activeSession(ColorScheme scheme, List<StockTakeItemRow> all) {
+    final live = {
+      for (final p in ref.watch(checkItemsProvider).valueOrNull ?? const <CheckItem>[])
+        p.id: p.stock,
+    };
     final counted = all.where((i) => i.countedQty != null).length;
     final variance = all.where((i) =>
-        i.countedQty != null && i.countedQty != i.expectedQty).length;
+        i.countedQty != null && _differs(i)).length;
     final total = all.length;
 
     // Apply filters
@@ -159,6 +166,7 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
                     // when the list is searched, and lands on another product.
                     key: ValueKey(filtered[i].productId),
                     item: filtered[i],
+                    live: live[filtered[i].productId],
                     onChanged: (counted) => ref
                         .read(stockTakeRepositoryProvider)
                         .recordCount(filtered[i].productId, counted),
@@ -285,7 +293,7 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
     // Preview the changes before applying.
     final items = await ref.read(stockTakeItemsProvider.future);
     final varied = items
-        .where((i) => i.countedQty != null && i.countedQty != i.expectedQty)
+        .where((i) => i.countedQty != null && _differs(i))
         .toList();
     if (!mounted) return;
 
@@ -342,17 +350,10 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
       ref.read(syncEngineProvider).drain();
       if (!mounted) return;
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_summaryText(summary)),
-          duration: const Duration(seconds: 4),
-        ),
-      );
+      Toaster.of(context).show(_summaryText(summary));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not finish the stock take: $e')),
-        );
+        Toaster.of(context).show('Could not finish the stock take', detail: '$e', problem: true);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -361,7 +362,7 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
 
   String _summaryText(StockTakeSummary s) {
     if (s.applied == 0) {
-      return 'Stock take finished. Nothing needed correcting.';
+      return 'Stock take finished\nNothing needed correcting.';
     }
     final parts = <String>['${s.applied} product${s.applied == 1 ? '' : 's'} corrected'];
     if (s.totalDeltaUp > 0) parts.add('+${_fmt(s.totalDeltaUp)} added');
@@ -425,15 +426,24 @@ class _StockTakeScreenState extends ConsumerState<StockTakeScreen>
 // ─────────────────────────────────────────────────────────────────────────
 // Item row
 // ─────────────────────────────────────────────────────────────────────────
+/// Fractions left over from old arithmetic are not a difference on the shelf.
+bool _differs(StockTakeItemRow i) =>
+    roundCount(i.countedQty! - i.expectedQty, kg: i.unitOfMeasure == 'kg') != 0;
+
 class _ItemRow extends StatefulWidget {
   const _ItemRow({
     super.key,
     required this.item,
+    required this.live,
     required this.onChanged,
     required this.onClear,
   });
 
   final StockTakeItemRow item;
+
+  /// What the app has right now, which is what an uncounted shelf is compared
+  /// with: some may have sold since the count began.
+  final double? live;
   final ValueChanged<double> onChanged;
   final VoidCallback onClear;
 
@@ -488,7 +498,7 @@ class _ItemRowState extends State<_ItemRow> {
       _lastSyncedText = '';
       return;
     }
-    final parsed = double.tryParse(raw);
+    final parsed = double.tryParse(raw.replaceAll(',', '.'));
     if (parsed == null || parsed < 0) {
       // Revert to last synced.
       _ctrl.text = _lastSyncedText;
@@ -506,6 +516,8 @@ class _ItemRowState extends State<_ItemRow> {
     super.dispose();
   }
 
+  bool get _kg => widget.item.unitOfMeasure == 'kg';
+
   static String _fmt(double v) {
     if (v == v.truncateToDouble()) return v.toStringAsFixed(0);
     return v.toString();
@@ -516,7 +528,11 @@ class _ItemRowState extends State<_ItemRow> {
     final scheme = Theme.of(context).colorScheme;
     final item = widget.item;
     final isCounted = item.countedQty != null;
-    final delta = isCounted ? item.countedQty! - item.expectedQty : 0.0;
+    final expected = roundCount(
+      isCounted ? item.expectedQty : widget.live ?? item.expectedQty,
+      kg: _kg,
+    );
+    final delta = isCounted ? roundCount(item.countedQty! - expected, kg: _kg) : 0.0;
     final hasVariance = isCounted && delta != 0;
 
     return AppRow(
@@ -526,11 +542,24 @@ class _ItemRowState extends State<_ItemRow> {
         color: isCounted ? scheme.primary : scheme.onSurfaceVariant,
       ),
       title: item.productName,
-      subtitle: Text('${item.productSku} · ${_fmt(item.expectedQty)} expected'),
+      subtitle: Text('${item.productSku} · ${_fmt(expected)} expected'),
       onTap: _focus.requestFocus,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (!isCounted) ...[
+            TextButton.icon(
+              icon: const Icon(Symbols.check_rounded, size: 18),
+              label: const Text('Matches'),
+              onPressed: () {
+                final text = _fmt(expected < 0 ? 0 : expected);
+                _ctrl.text = text;
+                _lastSyncedText = text;
+                widget.onChanged(double.parse(text));
+              },
+            ),
+            const SizedBox(width: AppTokens.s3),
+          ],
           if (hasVariance) ...[
             StatusChip(
               '${delta > 0 ? '+' : ''}${_fmt(delta)}',
@@ -544,7 +573,9 @@ class _ItemRowState extends State<_ItemRow> {
               controller: _ctrl,
               focusNode: _focus,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+              // Whole numbers for goods sold one at a time, or half a bottle
+              // shows up as a difference nobody can find.
+              inputFormatters: [numbersOnly(decimals: _kg ? 2 : 0)],
               // Enter goes to the next product, so a shelf can be counted
               // without reaching for the mouse.
               textInputAction: TextInputAction.next,

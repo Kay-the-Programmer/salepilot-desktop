@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../core/money.dart';
 import '../../core/theme.dart';
 import '../../data/api/api_client.dart';
 import '../../data/models/owing.dart';
@@ -11,6 +12,7 @@ import '../../data/models/store_settings.dart';
 import '../../data/repositories/collect_repository.dart';
 import '../../shared/currency.dart';
 import '../../shared/app_ui.dart';
+import '../../shared/toast.dart';
 
 /// Receive payment: the web's `ReceiveCustomerPaymentModal` and the phone's
 /// sheet, field for field.
@@ -62,7 +64,7 @@ class _ReceivePaymentDialogState extends ConsumerState<ReceivePaymentDialog> {
     super.dispose();
   }
 
-  double get _value => ((double.tryParse(_amount.text.trim()) ?? 0) * 100).roundToDouble() / 100;
+  double get _value => round2(double.tryParse(_amount.text.trim()) ?? 0);
 
   Future<void> _submit() async {
     if (_saving || settlementInvalid(_value, _c.owed)) return;
@@ -81,12 +83,11 @@ class _ReceivePaymentDialogState extends ConsumerState<ReceivePaymentDialog> {
           );
       if (!mounted) return;
       final n = res.applied;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(
-          'Received ${_money(_value)} — $n invoice${n == 1 ? '' : 's'} updated'
-          '${res.remainingOwed > 0 ? ', ${_money(res.remainingOwed)} still owed' : ', all paid up'}.',
-        ),
-      ));
+      Toaster.of(context).show(
+        '${_money(_value)} received',
+        detail: '$n invoice${n == 1 ? '' : 's'} updated'
+            '${res.remainingOwed > 0 ? ', ${_money(res.remainingOwed)} still owed' : ', all paid up'}.',
+      );
       Navigator.of(context).pop(true);
     } on ApiException catch (e) {
       if (!mounted) return;

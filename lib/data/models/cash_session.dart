@@ -1,6 +1,6 @@
 /// The till: a cashier's shift at one cash drawer.
 ///
-/// Kept byte-for-byte identical in the phone app
+/// Kept identical, but for the path to core/money.dart, in the phone app
 /// (`salepilot_mobile_v2/lib/features/till/domain/cash_session.dart`) and the
 /// Windows till (`salepilot-desktop/lib/data/models/cash_session.dart`), and
 /// mirroring the web's `services/cashSession.ts` and `CashDrawerModal.tsx`.
@@ -9,6 +9,8 @@
 /// the variance, which sales belong to the shift. This only reads what it
 /// says, and adds up a count by note the way the web does.
 library;
+
+import '../../core/money.dart';
 
 double _num(Object? v) =>
     v is num ? v.toDouble() : double.tryParse('${v ?? ''}') ?? 0;
@@ -21,8 +23,6 @@ String? _text(Object? v) {
   final t = '${v ?? ''}'.trim();
   return t.isEmpty ? null : t;
 }
-
-double _round2(double n) => (n * 100).roundToDouble() / 100;
 
 /// Money put into or taken out of the drawer during the shift, or the drawer
 /// opened with no sale (which moves no money).
@@ -162,7 +162,7 @@ List<double> denominationsFor(String? currencyCode) =>
     };
 
 /// What a count by note comes to. [counts] maps a denomination to how many.
-double noteTotal(List<double> denoms, Map<double, int> counts) => _round2(
+double noteTotal(List<double> denoms, Map<double, int> counts) => round2(
   denoms.fold<double>(0, (sum, d) => sum + d * (counts[d] ?? 0)),
 );
 

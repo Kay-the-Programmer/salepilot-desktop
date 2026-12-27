@@ -25,6 +25,7 @@ library;
 
 import 'dart:convert';
 
+import '../money.dart';
 class PriceTier {
   const PriceTier(this.minQty, this.price);
 
@@ -84,7 +85,6 @@ double _num(Object? v) {
   return n != null && n.isFinite ? n : 0;
 }
 
-double _round2(double n) => ((n + _epsilon) * 100).roundToDouble() / 100;
 double _round3(double n) => ((n + _epsilon) * 1000).roundToDouble() / 1000;
 double _round6(double n) => (n * 1e6).roundToDouble() / 1e6;
 
@@ -105,7 +105,7 @@ List<PriceTier> cleanTiers(Object? raw) {
   final seen = <double>{};
   final tiers =
       _list(raw)
-          .map((t) => PriceTier(_round3(_num(t['minQty'])), _round2(_num(t['price']))))
+          .map((t) => PriceTier(_round3(_num(t['minQty'])), round2(_num(t['price']))))
           .where((t) => t.minQty > 1 && t.price > 0)
           .toList()
         ..sort((a, b) => a.minQty.compareTo(b.minQty));
@@ -125,7 +125,7 @@ List<SellPack> cleanPacks(Object? raw) {
             return SellPack(
               name: name.isEmpty ? 'Pack' : name,
               units: _round3(_num(p['units'])),
-              price: _round2(_num(p['price'])),
+              price: round2(_num(p['price'])),
               barcode: code.isEmpty ? null : code,
             );
           })
@@ -175,11 +175,11 @@ LinePrice priceLine(
     parts.add('$count × ${p.name} (${_qty(p.units)})');
   }
   if (parts.isEmpty) {
-    return LinePrice(unitPrice: unit, total: _round2(unit * qty), reason: reason);
+    return LinePrice(unitPrice: unit, total: round2(unit * qty), reason: reason);
   }
 
   if (left > 0) parts.add(_qty(left));
-  total = _round2(total + left * unit);
+  total = round2(total + left * unit);
   return LinePrice(
     unitPrice: _round6(total / qty),
     total: total,

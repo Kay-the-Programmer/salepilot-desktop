@@ -157,11 +157,13 @@ class _CustomerCaptureDialogState extends ConsumerState<CustomerCaptureDialog> {
       ref.read(cartProvider.notifier).setCustomerPhone(phone.isEmpty ? null : phone);
       _attach(created);
     } on ApiException catch (e) {
+      if (!mounted) return;
       setState(() {
         _saving = false;
         _error = e.message;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _saving = false;
         _error = e.toString();

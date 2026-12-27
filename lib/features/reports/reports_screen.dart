@@ -15,6 +15,7 @@ import 'report_dashboard.dart';
 import 'report_pdf_builder.dart';
 import '../../core/responsive.dart';
 import '../../shared/app_ui.dart';
+import '../../shared/toast.dart';
 
 /// The periods a report covers — the phone's `ReportRange`, label for label
 /// and day for day, so "This Week" is the same seven days everywhere.
@@ -85,7 +86,7 @@ class ReportsScreen extends ConsumerWidget {
     Future<void> print() async {
       final d = data.valueOrNull;
       if (d == null) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Report data not loaded yet.')));
+        Toaster.of(context).show('Report data not loaded yet', problem: true);
         return;
       }
       final now = tradingDayOf(DateTime.now(), settings.dayStartHour);

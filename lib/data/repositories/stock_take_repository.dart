@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../../core/stock/product_checks.dart';
 import '../db/app_database.dart';
 import 'products_repository.dart';
 
@@ -26,10 +27,6 @@ class StockTakeRepository {
   /// Watch all rows in the active session. Empty list = no active session.
   Stream<List<StockTakeItemRow>> watch() => db.watchStockTakeItems();
 
-  /// True when there's an in-progress session.
-  Future<bool> hasActiveSession() async =>
-      (await db.stockTakeItemCount()) > 0;
-
   /// Start a fresh session — clears any prior state and seeds with the
   /// current snapshot of active products.
   Future<void> start() async {
@@ -50,9 +47,18 @@ class StockTakeRepository {
     await db.seedStockTakeItems(rows);
   }
 
-  /// Record (or update) the counted quantity for a product.
-  Future<void> recordCount(String productId, double counted) =>
-      db.recordStockTakeCount(productId, counted);
+  /// Record (or update) the counted quantity for a product, against what the
+  /// app has at this moment. A sale made between starting the count and
+  /// reaching this shelf is not a missing item.
+  Future<void> recordCount(String productId, double counted) async {
+    final row = await db.productById(productId);
+    final isKg = row?.unitOfMeasure == 'kg';
+    await db.recordStockTakeCount(
+      productId,
+      roundCount(counted, kg: isKg),
+      expected: row == null ? null : roundCount(row.stock, kg: isKg),
+    );
+  }
 
   /// Reset a single product's count back to "not counted".
   Future<void> clearCount(String productId) =>
@@ -61,8 +67,9 @@ class StockTakeRepository {
   /// Discard the entire session.
   Future<void> cancel() => db.clearStockTakeItems();
 
-  /// Apply each counted variance as a stock adjustment with reason
-  /// `Stock Count`. The variances are committed sequentially so the local
+  /// Apply what each count found, on top of the stock as it is now: an item
+  /// sold after its shelf was counted stays sold. Each is a stock adjustment
+  /// with reason `Stock Count`. The variances are committed sequentially so the local
   /// audit log shows one entry per product. Returns a summary of the work.
   Future<StockTakeSummary> finalize() async {
     final items = await db.allStockTakeItems();
@@ -78,17 +85,20 @@ class StockTakeRepository {
         skippedNotCounted++;
         continue;
       }
-      if (counted == item.expectedQty) {
+      final isKg = item.unitOfMeasure == 'kg';
+      final delta = roundCount(counted - item.expectedQty, kg: isKg);
+      if (delta == 0) {
         skippedNoChange++;
         continue;
       }
+      final live = (await db.productById(item.productId))?.stock ?? item.expectedQty;
+      final next = roundCount(live + delta, kg: isKg);
       await products.adjustStock(
         productId: item.productId,
-        newAbsoluteStock: counted,
-        reason: 'Stock Count',
+        newAbsoluteStock: next < 0 ? 0 : next,
+        reason: reasonCount,
       );
       applied++;
-      final delta = counted - item.expectedQty;
       if (delta > 0) {
         totalDeltaUp += delta;
       } else {

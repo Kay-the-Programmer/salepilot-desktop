@@ -17,6 +17,8 @@
 ///    quoted tax-inclusive, in which case tax is extracted, not added.
 library;
 
+import '../money.dart';
+
 enum TaxClass { standard, zero, exempt }
 
 /// In the order a VAT return reads them — the breakdown keeps this order.
@@ -129,11 +131,6 @@ class TaxResult {
   );
 }
 
-double _round2(double value) {
-  if (value.isNaN || value.isInfinite) return 0;
-  return ((value + 1e-9) * 100).round() / 100;
-}
-
 /// The rate a class attracts. Zero and exempt both attract none.
 double rateFor(TaxClass taxClass, double standardRatePct) {
   if (taxClass != TaxClass.standard) return 0;
@@ -154,7 +151,7 @@ TaxResult computeTax(List<TaxLine> lines, double discount, TaxConfig config) {
       (
         taxClass: line.taxClass,
         value: () {
-          final value = _round2(line.price * line.quantity);
+          final value = round2(line.price * line.quantity);
           return value < 0 ? 0.0 : value;
         }(),
       ),
@@ -163,7 +160,7 @@ TaxResult computeTax(List<TaxLine> lines, double discount, TaxConfig config) {
   final grossValue = rows.fold<double>(0, (sum, row) => sum + row.value);
   // A discount cannot exceed the basket; a negative one is not a discount.
   final entered = discount.isFinite
-      ? discount.clamp(0, _round2(grossValue)).toDouble()
+      ? discount.clamp(0, round2(grossValue)).toDouble()
       : 0.0;
 
   final netBefore = <TaxClass, double>{};
@@ -187,12 +184,12 @@ TaxResult computeTax(List<TaxLine> lines, double discount, TaxConfig config) {
       if (netBefore.containsKey(taxClass))
         () {
           final ratePct = rateFor(taxClass, config.standardRatePct) * 100;
-          final net = _round2(netAfter[taxClass] ?? 0);
+          final net = round2(netAfter[taxClass] ?? 0);
           return TaxClassTotal(
             taxClass: taxClass,
             ratePct: ratePct,
             net: net,
-            tax: _round2(net * (ratePct / 100)),
+            tax: round2(net * (ratePct / 100)),
           );
         }(),
   ];
@@ -200,23 +197,23 @@ TaxResult computeTax(List<TaxLine> lines, double discount, TaxConfig config) {
   // Everything below is derived from the rounded per-class figures rather than
   // recomputed, so the breakdown printed on a receipt adds up to the tax
   // printed beneath it. A VAT inspector checks exactly that.
-  final netAfterTotal = _round2(
+  final netAfterTotal = round2(
     byClass.fold<double>(0, (sum, c) => sum + c.net),
   );
-  final subtotal = _round2(
+  final subtotal = round2(
     netBefore.values.fold<double>(0, (sum, value) => sum + value),
   );
-  final tax = _round2(byClass.fold<double>(0, (sum, c) => sum + c.tax));
+  final tax = round2(byClass.fold<double>(0, (sum, c) => sum + c.tax));
 
   return TaxResult(
     subtotal: subtotal,
     // Defined as the gap between the two, so `subtotal − discount` is exactly
     // the net that was taxed. Deriving it any other way lets a rounded cent
     // fall between the stored figures and the printed ones.
-    discount: _round2(subtotal - netAfterTotal),
+    discount: round2(subtotal - netAfterTotal),
     tax: tax,
-    total: _round2(netAfterTotal + tax),
-    discountAsEntered: _round2(entered),
+    total: round2(netAfterTotal + tax),
+    discountAsEntered: round2(entered),
     byClass: byClass,
   );
 }

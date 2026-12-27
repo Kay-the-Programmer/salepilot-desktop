@@ -10,6 +10,7 @@ import '../../../data/models/store_settings.dart';
 import '../../../shared/currency.dart';
 import '../../../shared/tap_guard.dart';
 import '../../../shared/app_ui.dart';
+import '../../../shared/toast.dart';
 
 /// Orders customers sent in from their own phones, waiting for the till.
 ///
@@ -81,9 +82,9 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
     }
   }
 
-  void _say(String message) {
+  void _say(String message, {bool bad = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    Toaster.of(context).show(message, problem: bad);
   }
 
   Future<void> _accept(CustomerOrder order) async {
@@ -109,9 +110,9 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
       _say('${order.tableLabel} was told: $reason');
       await _load();
     } on ApiException catch (e) {
-      _say(e.message);
+      _say(e.message, bad: true);
     } catch (_) {
-      _say('No internet. The order was not declined.');
+      _say('The order was not declined\nNo internet. Try again when you are back online.', bad: true);
     } finally {
       if (mounted) setState(() => _busyId = null);
     }
@@ -126,9 +127,9 @@ class _TableOrdersDialogState extends ConsumerState<TableOrdersDialog> with TapG
       _say('${order.tableLabel} is back in the queue.');
       await _load();
     } on ApiException catch (e) {
-      _say(e.message);
+      _say(e.message, bad: true);
     } catch (_) {
-      _say('No internet. The order was not handed back.');
+      _say('The order was not handed back\nNo internet. Try again when you are back online.', bad: true);
     } finally {
       if (mounted) setState(() => _busyId = null);
     }

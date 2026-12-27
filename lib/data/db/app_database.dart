@@ -54,6 +54,10 @@ class Products extends Table {
   TextColumn get priceTiersJson => text().withDefault(const Constant('[]'))();
   TextColumn get sellPacksJson => text().withDefault(const Constant('[]'))();
 
+  /// Shared by the sizes and colours of one thing, so they are not taken for
+  /// the same product entered twice.
+  TextColumn get variantGroupId => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -209,7 +213,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -253,6 +257,9 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(products, products.priceTiersJson);
         await m.addColumn(products, products.sellPacksJson);
         await m.addColumn(customers, customers.isWholesale);
+      }
+      if (from < 9) {
+        await m.addColumn(products, products.variantGroupId);
       }
     },
     beforeOpen: (details) async {
@@ -481,9 +488,39 @@ class AppDatabase extends _$AppDatabase {
                   q.nextAttemptAt.isSmallerOrEqualValue(now) &
                   q.deadLetter.equals(0),
             )
-            ..orderBy([(q) => OrderingTerm(expression: q.createdAt)])
+            // Two written in the same millisecond still go in order.
+            ..orderBy([
+              (q) => OrderingTerm(expression: q.createdAt),
+              (q) => OrderingTerm(expression: q.id),
+            ])
             ..limit(limit))
           .get();
+
+  /// Changes to a product the server refused, newest first.
+  Future<List<SyncQueueRow>> refusedProductEntries(
+    String productId, {
+    required int after,
+  }) =>
+      (select(syncQueue)
+            ..where(
+              (q) =>
+                  q.deadLetter.equals(1) &
+                  q.id.isBiggerThanValue(after) &
+                  (q.endpoint.equals('/products/$productId') |
+                      q.endpoint.like('/products/$productId/%')),
+            )
+            ..orderBy([(q) => OrderingTerm.desc(q.id)]))
+          .get();
+
+  Future<int> lastSyncEntryId() async {
+    final top = syncQueue.id.max();
+    final row = await (selectOnly(syncQueue)..addColumns([top])).getSingle();
+    return row.read(top) ?? 0;
+  }
+
+  /// The id the server gave a product that was added offline.
+  Future<String> serverProductId(String id) async =>
+      id.startsWith('local-') ? await getSetting('sync:id:$id') ?? id : id;
 
   /// Count of live (not dead-lettered) queue entries waiting to sync.
   Future<int> pendingSyncCount() async {
@@ -491,19 +528,6 @@ class AppDatabase extends _$AppDatabase {
     final query = selectOnly(syncQueue)
       ..addColumns([count])
       ..where(syncQueue.deadLetter.equals(0));
-    final row = await query.getSingle();
-    return row.read(count) ?? 0;
-  }
-
-  /// Count of entries that have any pending product mutation queued — used to
-  /// avoid clobbering optimistic local edits with a destructive pull.
-  Future<int> pendingProductMutationCount() async {
-    final count = countAll();
-    final query = selectOnly(syncQueue)
-      ..addColumns([count])
-      ..where(
-        syncQueue.deadLetter.equals(0) & syncQueue.endpoint.like('/products%'),
-      );
     final row = await query.getSingle();
     return row.read(count) ?? 0;
   }
@@ -619,6 +643,26 @@ class AppDatabase extends _$AppDatabase {
         ],
         updates: {syncQueue},
       );
+      // A sale names the products in it. Left with the id only this till knew,
+      // a paid sale was refused by the server for good.
+      for (final (table, column) in const [
+        ('sync_queue', 'body_json'),
+        ('sales', 'payload_json'),
+        ('held_sales', 'cart_json'),
+      ]) {
+        await customUpdate(
+          'UPDATE $table SET $column = replace($column, ?, ?) '
+          'WHERE instr($column, ?) > 0',
+          variables: [
+            Variable.withString(localId),
+            Variable.withString(serverId),
+            Variable.withString(localId),
+          ],
+          updates: {syncQueue, sales, heldSales},
+        );
+      }
+      // For a basket that was already open when it landed.
+      await setSetting('sync:id:$localId', serverId);
     });
   }
 
@@ -713,13 +757,6 @@ class AppDatabase extends _$AppDatabase {
     stockTakeItems,
   )..orderBy([(t) => OrderingTerm(expression: t.productName)])).get();
 
-  Future<int> stockTakeItemCount() async {
-    final c = countAll();
-    final query = selectOnly(stockTakeItems)..addColumns([c]);
-    final row = await query.getSingle();
-    return row.read(c) ?? 0;
-  }
-
   Future<void> seedStockTakeItems(
     List<Insertable<StockTakeItemRow>> rows,
   ) async {
@@ -729,9 +766,19 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
-  Future<void> recordStockTakeCount(String productId, double counted) =>
-      (update(stockTakeItems)..where((t) => t.productId.equals(productId)))
-          .write(StockTakeItemsCompanion(countedQty: Value(counted)));
+  /// A count is right for the moment it was made, so what the app had just then
+  /// ([expected]) is kept beside it.
+  Future<void> recordStockTakeCount(
+    String productId,
+    double counted, {
+    double? expected,
+  }) => (update(stockTakeItems)..where((t) => t.productId.equals(productId)))
+      .write(
+        StockTakeItemsCompanion(
+          countedQty: Value(counted),
+          expectedQty: Value.absentIfNull(expected),
+        ),
+      );
 
   Future<void> clearStockTakeItem(String productId) =>
       (update(stockTakeItems)..where((t) => t.productId.equals(productId)))

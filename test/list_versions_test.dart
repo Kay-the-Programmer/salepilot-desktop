@@ -164,10 +164,12 @@ void main() {
     // written here must still not pass for the server's copy.
     server.writeStatus = 500;
     await customers.createCustomer(name: 'Only here');
-    await categories.createCategory(name: 'Only here');
+    // A category that was not saved is not written here at all.
+    await expectLater(categories.createCategory(name: 'Only here'), throwsA(isA<ApiException>()));
+    expect((await db.allCategories()).single.name, 'Drinks');
     await pullAll();
     expect(server.sent('/customers'), 2);
-    expect(server.sent('/categories'), 2);
+    expect(server.sent('/categories'), 1);
     expect(server.sent('/settings'), 1);
   });
 

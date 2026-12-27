@@ -80,8 +80,8 @@ class _CartItemRow extends ConsumerWidget {
           _QtyStepper(
             value: item.quantity,
             isWeighed: item.isWeighed,
-            onDec: () => ctrl.decrement(item.productId),
-            onInc: () => ctrl.increment(item.productId),
+            onDec: () => ctrl.decrement(item.productId, line: item),
+            onInc: () => ctrl.increment(item.productId, line: item),
           ),
           const SizedBox(width: 6),
           SizedBox(
@@ -106,7 +106,7 @@ class _CartItemRow extends ConsumerWidget {
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             constraints: const BoxConstraints(minWidth: 32, minHeight: 40),
-            onPressed: () => ctrl.remove(item.productId),
+            onPressed: () => ctrl.remove(item.productId, line: item),
           ),
         ],
       ),

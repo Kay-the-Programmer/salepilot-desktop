@@ -38,6 +38,7 @@ RefundResult refundQuoteFor(
     // (once inside the total, once as alreadyRefunded) and quote a second
     // return too low.
     saleTotal: sale.chargedTotal,
+    storeCreditUsed: sale.storeCreditUsed,
     deliveryFee: sale.deliveryFee,
     alreadyRefunded: sale.totalRefunded,
     taxBreakdown: sale.taxBreakdown,

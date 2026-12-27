@@ -245,14 +245,20 @@ class SyncEngine {
     return e.endpoint;
   }
 
-  /// True when the entry addresses a product whose create is still queued.
+  /// True when the entry addresses, or sells, a product whose create is still
+  /// queued.
   Future<bool> _awaitingCreate(SyncQueueRow e) async {
-    final match = RegExp(r'/(local-[^/]+)').firstMatch(e.endpoint);
-    if (match == null) return false;
-    final pending = await db.liveEntryForRefKey('product:${match.group(1)}');
-    // No live create left (it synced or was parked) — let it run and fail
-    // visibly rather than hold it forever.
-    return pending != null;
+    final ids = {
+      for (final m in RegExp(r'local-[0-9a-f-]{36}').allMatches('${e.endpoint} ${e.bodyJson}'))
+        m[0]!,
+    };
+    for (final id in ids) {
+      // No live create left (it synced or was parked) — let it run and fail
+      // visibly rather than hold it forever.
+      final create = await db.liveEntryForRefKey('product:$id');
+      if (create != null && create.id != e.id) return true;
+    }
+    return false;
   }
 
   Future<void> dispose() async {

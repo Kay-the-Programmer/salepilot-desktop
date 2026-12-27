@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app_providers.dart';
+import '../../core/money.dart';
 import '../../core/reorder.dart';
 import '../../core/trading_day.dart';
 import '../../data/db/app_database.dart';
@@ -391,14 +392,25 @@ DashboardStats computeDashboardStats(
     final fulfillment = payload?['fulfillmentStatus']?.toString();
     if (fulfillment == 'cancelled') continue;
 
-    final tax = _num(payload?['tax']);
+    // What is left of the sale after goods came back, against what was charged:
+    // the server takes returns off, so these figures do too.
+    final refunded = _num(payload?['totalRefunded']);
+    final charged = _num(payload?['originalTotal']) > 0 ? _num(payload?['originalTotal']) : s.total;
+    final kept = keptShare(
+      charged: charged,
+      storeCreditUsed: _num(payload?['storeCreditUsed']),
+      deliveryFee: _num(payload?['deliveryFee']),
+      refunded: refunded,
+    );
+
+    final tax = _num(payload?['tax']) * kept;
     // Revenue, exactly as the server defines it: net of order-level discount,
     // excluding sales tax. `subtotal - discount` is used when the payload has
     // them (it always does for a sale this app recorded, and for one pulled
     // from the server); `total - tax` is the fallback for older rows.
     final subtotal = _num(payload?['subtotal']);
     final discount = _num(payload?['discount']);
-    final net = subtotal > 0 ? subtotal - discount : s.total - tax;
+    final net = subtotal > 0 ? (subtotal - discount) * kept : charged * kept - tax;
 
     final inPeriod = start == null || !ts.isBefore(start);
     if (!inPeriod) {
@@ -436,7 +448,7 @@ DashboardStats computeDashboardStats(
         // does (COGS uses cost_at_sale). Filling it in from the product's
         // CURRENT cost gave a third margin no other screen showed.
         final cost = _num(raw['costPrice']);
-        cogs += cost * qty;
+        cogs += cost * qty * kept;
 
         if (id.isEmpty) continue;
         final name = raw['name']?.toString() ?? id;

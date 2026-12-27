@@ -77,8 +77,9 @@ class _ExchangeDialogState extends ConsumerState<ExchangeDialog> {
   RefundResult get _refund =>
       refundQuoteFor(widget.sale, _qty, widget.settings);
 
-  double get _taxRefund => _refund.tax;
-  double get _credit => _refund.amount;
+  /// What the new items can be paid with: the part that was store credit goes
+  /// back to store credit instead.
+  double get _credit => _refund.handBack;
 
   bool get _anySelected => _qty.values.any((q) => q > 0);
 
@@ -95,6 +96,7 @@ class _ExchangeDialogState extends ConsumerState<ExchangeDialog> {
       // on replacement goods instead of handed over — so it passes the same
       // gate, and the server refuses it identically.
       final overrideId = await _approvalForRefund();
+      if (!mounted) return;
       if (overrideId == _declined) {
         setState(() => _saving = false);
         return;
@@ -117,7 +119,7 @@ class _ExchangeDialogState extends ConsumerState<ExchangeDialog> {
       final record = await ref.read(returnsRepositoryProvider).createReturn(
             originalSale: widget.sale,
             items: items,
-            taxRefund: _taxRefund,
+            refund: _refund,
             // Not a cash refund: the money stays in the drawer and is spent on
             // the replacement goods. Recording it as cash would show money
             // leaving that never did.
@@ -132,6 +134,7 @@ class _ExchangeDialogState extends ConsumerState<ExchangeDialog> {
       // charged — see SalesRepository.reportExchangeCreditApplied.
       Navigator.pop(context, ExchangeResult(credit: _credit, returnId: record.id));
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _saving = false;
         _error = 'Could not record the exchange: $e';
@@ -145,7 +148,7 @@ class _ExchangeDialogState extends ConsumerState<ExchangeDialog> {
   static const _declined = 'declined:no-approval';
 
   Future<String?> _approvalForRefund() async {
-    final amount = _credit;
+    final amount = _refund.amount;
     if (amount <= 0) return null;
 
     var thresholds = await ref.read(overrideThresholdsProvider.future);

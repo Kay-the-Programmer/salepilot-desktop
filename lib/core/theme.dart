@@ -45,12 +45,9 @@ class AppTokens {
   static const double s6 = 24; // edge margin
   static const double s8 = 32;
   static const double s10 = 40;
-  static const double s12 = 48; // touch target min
 
   /// Minimum interactive target — every tappable element should reach this.
   static const double touchTarget = 48;
-  /// Touch-friendly input field height.
-  static const double inputHeight = 56;
 
   // ---------------------------------------------------------------------------
   // Typography — the face the web app renders. The one place it is named: change
@@ -59,18 +56,10 @@ class AppTokens {
   static const String fontFamily = 'Plus Jakarta Sans';
   static const List<String> fontFallback = ['Segoe UI', 'Roboto', 'Helvetica'];
 
-  /// Tabular figures — keep prices/quantities vertically aligned in lists.
-  static const TextStyle numeral = TextStyle(
-    fontFeatures: [FontFeature.tabularFigures()],
-    fontFamily: fontFamily,
-    fontFamilyFallback: fontFallback,
-  );
-
   // ---------------------------------------------------------------------------
   // Motion — quick, snappy transitions to keep the UI feeling responsive.
   // ---------------------------------------------------------------------------
   static const Duration motionFast = Duration(milliseconds: 140);
-  static const Duration motionMedium = Duration(milliseconds: 240);
 }
 
 class AppTheme {
@@ -353,14 +342,6 @@ class AppTheme {
           borderRadius: BorderRadius.circular(AppTokens.radiusSm),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      ),
-      snackBarTheme: SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: scheme.inverseSurface,
-        contentTextStyle: _label(14, FontWeight.w500).copyWith(color: scheme.onInverseSurface),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTokens.radiusMd)),
-        elevation: 2,
-        actionTextColor: scheme.inversePrimary,
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: scheme.surfaceContainerLowest,

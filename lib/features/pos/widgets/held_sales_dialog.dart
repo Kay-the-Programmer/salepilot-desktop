@@ -9,6 +9,7 @@ import '../../../shared/app_ui.dart';
 import '../../../shared/currency.dart';
 import '../../../shared/tap_guard.dart';
 import '../pos_data_controller.dart';
+import '../../../shared/toast.dart';
 
 class HeldSalesDialog extends ConsumerWidget {
   const HeldSalesDialog({super.key});
@@ -50,14 +51,12 @@ class HeldSalesDialog extends ConsumerWidget {
                 Future<void> recall() async {
                   final cart = ref.read(cartProvider);
                   if (cart.items.isNotEmpty) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Clear or hold the current sale first')),
-                    );
+                    Toaster.of(context).show('Clear or hold the current sale first', problem: true);
                     return;
                   }
                   ref.read(cartProvider.notifier).resumeHeld(held);
                   await db.removeHeldSale(h.id);
-                  if (context.mounted) Navigator.pop(context);
+                  if (context.mounted) Navigator.pop(context, held.bill);
                 }
 
                 // What is in it says which sale it is; a count does not.

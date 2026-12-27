@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:salepilot_desktop/core/tax/refund.dart';
 
 import 'package:salepilot_desktop/data/api/api_client.dart';
 import 'package:salepilot_desktop/data/db/app_database.dart';
@@ -71,7 +72,7 @@ void main() {
           unitPrice: 2,
         ),
       ],
-      taxRefund: 0,
+      refund: const RefundResult(amount: 2, tax: 0, net: 2),
       refundMethod: 'Cash',
     );
 
@@ -79,7 +80,12 @@ void main() {
     final row = (await db.recentSales(limit: 10)).firstWhere((r) => r.transactionId == sale.transactionId);
     final json = jsonDecode(row.payloadJson) as Map<String, dynamic>;
     expect(json['refundStatus'], 'partially_refunded');
+    // One of three is back, so only two can be returned after this.
+    expect([for (final l in json['cart'] as List) l['returnedQuantity']], [1, 0]);
     expect((json['totalRefunded'] as num).toDouble(), closeTo(2.0, 1e-9));
+    // Off the total and off what was paid, as the server sends it.
+    expect([json['total'], json['amountPaid'], json['originalTotal']], [6, 6, 8]);
+    expect(json['returnedOnAccount'], 0);
 
     // Restock applied: sale decremented p1 by 3 (7→4), return added 1 back (4→5).
     final p1 = await db.findProductByBarcodeOrSku('COLA');
@@ -102,7 +108,7 @@ void main() {
         ReturnLineItem(productId: 'p1', productName: 'Cola', quantity: 3, reason: 'X', addToStock: false, unitPrice: 2),
         ReturnLineItem(productId: 'p2', productName: 'Chips', quantity: 2, reason: 'X', addToStock: false, unitPrice: 1),
       ],
-      taxRefund: 0.8,
+      refund: const RefundResult(amount: 8.8, tax: 0.8, net: 8),
       refundMethod: 'Cash',
     );
 
@@ -122,7 +128,7 @@ void main() {
       items: [
         ReturnLineItem(productId: 'p1', productName: 'Cola', quantity: 1, reason: 'X', addToStock: false, unitPrice: 2),
       ],
-      taxRefund: 0,
+      refund: const RefundResult(amount: 2, tax: 0, net: 2),
       refundMethod: 'Cash',
     );
     // Sale decremented p1 stock by 3 (7→4); return with addToStock=false should leave it at 4.

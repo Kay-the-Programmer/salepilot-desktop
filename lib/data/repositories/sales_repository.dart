@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/stock/product_checks.dart' show nameKey;
 import '../../core/logger.dart';
+import '../../core/money.dart';
 import '../../core/tax/refund.dart';
 import '../api/api_client.dart';
 import '../db/app_database.dart';
@@ -100,7 +102,20 @@ class SalesRepository {
   /// immediate push. The sale is considered "complete" the moment it lands
   /// in local SQLite — sync is best-effort from there.
   Future<Sale> finalizeSale(Sale sale) async {
-    final payload = jsonEncode(sale.toJson());
+    // A product added offline may have reached the shop while it sat in this
+    // basket, and is known by the server's id since.
+    final ids = <String, String>{
+      for (final item in sale.cart)
+        item.productId: await db.serverProductId(item.productId),
+    };
+    var payload = jsonEncode(sale.toJson());
+    ids.forEach((was, now) {
+      if (was != now) payload = payload.replaceAll(was, now);
+    });
+    // A customer saved offline has an id the shop has never seen, and the sale
+    // was refused for it. Without one the shop finds or adds them by phone.
+    final sent = jsonDecode(payload) as Map<String, dynamic>;
+    if ('${sent['customerId'] ?? ''}'.startsWith('local-')) sent.remove('customerId');
 
     await db.transaction(() async {
       await db.insertSale(SalesCompanion.insert(
@@ -112,7 +127,7 @@ class SalesRepository {
       ));
       await db.enqueueSync(SyncQueueCompanion.insert(
         endpoint: '/sales',
-        bodyJson: payload,
+        bodyJson: jsonEncode(sent),
         refKey: Value(sale.transactionId),
         // Sale's transactionId doubles as the idempotency key — a retry after a
         // lost response is deduped by the server instead of double-recording.
@@ -128,7 +143,7 @@ class SalesRepository {
     final decrements = <String, double>{};
     for (final item in sale.cart) {
       if (!item.trackStock) continue;
-      decrements.update(item.productId, (q) => q + item.quantity, ifAbsent: () => item.quantity);
+      decrements.update(ids[item.productId]!, (q) => q + item.quantity, ifAbsent: () => item.quantity);
     }
     await products.decrementLocalStock(decrements);
 
@@ -188,7 +203,26 @@ class SalesRepository {
       }
       // 409 = server already has it; 404 on a DELETE = already gone. Both mean
       // server state already matches our intent → done.
+      //
+      // Not so for a product: there a 409 says the SKU or barcode belongs to
+      // another one, and calling that done lost the edit without a word. Only
+      // the same product, already there from an attempt whose answer was lost,
+      // is done.
+      final existing = e.body is Map ? (e.body as Map)['existingProduct'] : null;
+      final sent = entry.bodyJson.isEmpty ? null : jsonDecode(entry.bodyJson);
+      final sameProduct = method == 'POST' &&
+          existing is Map &&
+          sent is Map &&
+          nameKey('${existing['name']}') == nameKey('${sent['name']}');
+      final conflict = status == 409 &&
+          entry.endpoint.startsWith('/products') &&
+          bodyCode != 'ALREADY_RECORDED';
+      if (conflict && !sameProduct) {
+        await db.markDeadLetter(entry.id, e.message);
+        return PushResult.deadLettered;
+      }
       if (status == 409 || (status == 404 && method == 'DELETE')) {
+        if (sameProduct) await _adoptServerProductId(entry, existing);
         await _markDone(entry);
         return PushResult.done;
       }
@@ -317,11 +351,8 @@ class SalesRepository {
     for (final r in rows) {
       try {
         final json = jsonDecode(r.payloadJson) as Map<String, dynamic>;
-        final total = _toDouble(json['total']);
-        final paid = _toDouble(json['amountPaid']);
-        // A penny of rounding shouldn't put a settled invoice back on the list.
-        if (total - paid <= 0.005) continue;
-        list.add(_saleFromJson(json));
+        final sale = saleFromCache(json);
+        if (sale.balanceDue > 0) list.add(sale);
       } catch (_) {/* skip malformed */}
     }
     return list;
@@ -344,13 +375,13 @@ class SalesRepository {
     try {
       final res = await api.get('/sales', query: {'page': 1, 'limit': limit});
       for (final row in _saleRows(res)) {
-        final sale = _saleFromJson(row);
+        final sale = saleFromJson(row);
         if (sale.transactionId.isEmpty) continue;
         // A sale still draining out of this till's sync queue holds the truth
         // about payments the server has not seen yet; overwriting it with the
         // server's older copy would make a settled invoice look unpaid.
         final cached = await _cachedSale(sale.transactionId);
-        if (cached != null && cached.amountPaid > sale.amountPaid + 0.005) continue;
+        if (_paidAhead(cached, sale)) continue;
         await db.cacheServerSale(SalesCompanion.insert(
           transactionId: sale.transactionId,
           timestamp: sale.timestamp,
@@ -369,7 +400,7 @@ class SalesRepository {
     final sales = <Sale>[];
     for (final r in rows) {
       try {
-        sales.add(_saleFromJson(jsonDecode(r.payloadJson) as Map<String, dynamic>));
+        sales.add(saleFromCache(jsonDecode(r.payloadJson) as Map<String, dynamic>));
       } catch (_) {/* skip malformed */}
     }
     return SalesHistoryResult(
@@ -406,9 +437,9 @@ class SalesRepository {
           'limit': limit,
         });
         for (final row in _saleRows(res)) {
-          final sale = _saleFromJson(row);
+          final sale = saleFromJson(row);
           if (sale.transactionId.isEmpty) continue;
-          if (sale.total - sale.amountPaid <= 0.005) continue;
+          if (sale.balanceDue <= 0) continue;
           byId[sale.transactionId] = sale;
         }
       }
@@ -422,9 +453,9 @@ class SalesRepository {
       final reconciled = <Sale>[];
       for (final server in byId.values) {
         final cached = await _cachedSale(server.transactionId);
-        final localIsAhead = cached != null && cached.amountPaid - server.amountPaid > 0.005;
-        final sale = localIsAhead ? cached : server;
-        if (sale.total - sale.amountPaid <= 0.005) continue; // settled locally already
+        final localIsAhead = _paidAhead(cached, server);
+        final sale = localIsAhead ? cached! : server;
+        if (sale.balanceDue <= 0) continue; // settled locally already
         reconciled.add(sale);
         if (localIsAhead) continue;
         await db.cacheServerSale(SalesCompanion.insert(
@@ -496,11 +527,15 @@ class SalesRepository {
     final row = await db.saleById(transactionId);
     if (row == null) return null;
     try {
-      return _saleFromJson(jsonDecode(row.payloadJson) as Map<String, dynamic>);
+      return saleFromCache(jsonDecode(row.payloadJson) as Map<String, dynamic>);
     } catch (_) {
       return null;
     }
   }
+
+  /// Whether this till knows of a payment the server does not have yet.
+  static bool _paidAhead(Sale? cached, Sale server) =>
+      cached != null && cached.paidBeforeRefunds > server.paidBeforeRefunds + 0.005;
 
   /// `GET /sales` answers with a bare list, or `{items: [...]}` when paginated.
   List<Map<String, dynamic>> _saleRows(dynamic res) {
@@ -530,37 +565,20 @@ class SalesRepository {
     if (amount <= 0) {
       throw ArgumentError('A payment must be greater than zero.');
     }
-    final outstanding = sale.total - sale.amountPaid;
+    final outstanding = sale.balanceDue;
     if (amount - outstanding > 0.005) {
       throw ArgumentError('That is more than the ${outstanding.toStringAsFixed(2)} still owing.');
     }
 
     final paymentId = _uuid.v4();
     final now = DateTime.now().toUtc().toIso8601String();
-    final newPaid = sale.amountPaid + amount;
-    final settled = (sale.total - newPaid) <= 0.005;
-
-    final updated = Sale(
-      transactionId: sale.transactionId,
-      timestamp: sale.timestamp,
-      cart: sale.cart,
-      subtotal: sale.subtotal,
-      tax: sale.tax,
-      discount: sale.discount,
-      total: sale.total,
-      amountPaid: newPaid,
-      paymentStatus: settled ? 'paid' : 'partially_paid',
-      storeCreditUsed: sale.storeCreditUsed,
-      customerId: sale.customerId,
-      customerName: sale.customerName,
-      cashReceived: sale.cashReceived,
-      changeDue: sale.changeDue,
-      dueDate: sale.dueDate,
+    final paid = sale.copyWith(amountPaid: round2(sale.amountPaid + amount));
+    final updated = paid.copyWith(
+      paymentStatus: paid.balanceDue <= 0 ? 'paid' : 'partially_paid',
       payments: [
         ...sale.payments,
         Payment(id: paymentId, date: now, amount: amount, method: method, reference: reference),
       ],
-      channel: sale.channel,
     );
 
     await db.transaction(() async {
@@ -633,7 +651,24 @@ class SalesRepository {
     return double.tryParse(v.toString()) ?? 0;
   }
 
-  Sale _saleFromJson(Map<String, dynamic> j) {
+  /// A sale saved on this till.
+  ///
+  /// One saved by an earlier version after a return kept its full total and
+  /// payment, where the server takes the refund off both. Read as it stood, it
+  /// always looked further ahead than the server's copy and was never replaced.
+  static Sale saleFromCache(Map<String, dynamic> j) {
+    final refunded = _toDouble(j['totalRefunded']);
+    if (refunded <= 0 || j.containsKey('returnedOnAccount')) return saleFromJson(j);
+    return saleFromJson({
+      ...j,
+      'originalTotal': j['originalTotal'] ?? j['total'],
+      'total': _toDouble(j['total']) - refunded,
+      'amountPaid': _toDouble(j['amountPaid']) - refunded,
+    });
+  }
+
+  /// A sale as the server sends it.
+  static Sale saleFromJson(Map<String, dynamic> j) {
     final cartRaw = (j['cart'] as List?) ?? const [];
     final paymentsRaw = (j['payments'] as List?) ?? const [];
     return Sale(
@@ -667,6 +702,7 @@ class SalesRepository {
       // Written by the local return flow, and sent by the server as
       // `totalRefunded` on a sale that has had goods back.
       totalRefunded: _toDouble(j['totalRefunded']),
+      returnedOnAccount: _toDouble(j['returnedOnAccount']),
       // The charged total, which `total` is NOT once a refund exists: the
       // sales endpoint nets refunds out of `total` and sends the charged
       // figure under this name. See Sale.originalTotal.

@@ -27,6 +27,7 @@ class Product {
     this.wholesalePrice,
     this.priceTiers = const [],
     this.sellPacks = const [],
+    this.variantGroupId,
   }) : taxClass = normalizeTaxClass(taxClass);
 
   final String id;
@@ -85,6 +86,9 @@ class Product {
   /// Packs it sells in: `[{name, units, price, barcode}]`.
   final List<Map<String, dynamic>> sellPacks;
 
+  /// Shared by the sizes and colours of one thing, which may share a name.
+  final String? variantGroupId;
+
   bool get isActive => status == 'active';
   bool get isWeighed => unitOfMeasure == 'kg';
   double get step => isWeighed ? 0.1 : 1.0;
@@ -113,6 +117,7 @@ class Product {
     double? wholesalePrice,
     List<Map<String, dynamic>>? priceTiers,
     List<Map<String, dynamic>>? sellPacks,
+    String? variantGroupId,
   }) {
     return Product(
       id: id ?? this.id,
@@ -138,6 +143,7 @@ class Product {
       wholesalePrice: wholesalePrice ?? this.wholesalePrice,
       priceTiers: priceTiers ?? this.priceTiers,
       sellPacks: sellPacks ?? this.sellPacks,
+      variantGroupId: variantGroupId ?? this.variantGroupId,
     );
   }
 
@@ -203,6 +209,7 @@ class Product {
       }(),
       priceTiers: jsonRows(json['priceTiers'] ?? json['price_tiers']),
       sellPacks: jsonRows(json['sellPacks'] ?? json['sell_packs']),
+      variantGroupId: json['variantGroupId']?.toString(),
     );
   }
 
@@ -231,6 +238,7 @@ class Product {
         if (wholesalePrice != null) 'wholesalePrice': wholesalePrice,
         if (priceTiers.isNotEmpty) 'priceTiers': priceTiers,
         if (sellPacks.isNotEmpty) 'sellPacks': sellPacks,
+        if (variantGroupId != null) 'variantGroupId': variantGroupId,
       };
 
   /// A list of JSON objects as it arrives: a list, or a JSON string of one.

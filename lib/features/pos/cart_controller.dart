@@ -2,9 +2,11 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/money.dart';
 import '../../core/payment_methods.dart';
 import '../../core/tax/tax_engine.dart';
 import '../../data/models/customer.dart';
+import '../../data/models/open_tab.dart';
 import '../../data/models/product.dart';
 import '../../data/models/sale.dart';
 import 'price_cart.dart';
@@ -186,7 +188,9 @@ class CartState {
     // handed back rather than kept.
     final exchange = exchangeCredit.clamp(0, afterStoreCredit).toDouble();
     final refundDue = (exchangeCredit - exchange).clamp(0, double.infinity).toDouble();
-    final total = afterStoreCredit - exchange;
+    // To the ngwee: K100.10 less K30.05 came out a hair over K70.05, and the
+    // exact cash was refused as not enough.
+    final total = round2(afterStoreCredit - exchange);
     final itemCount = items.length;
     return CartTotals(
       subtotal: subtotal,
@@ -206,10 +210,14 @@ class CartState {
 /// A sale put aside, with everything it needs to be picked up as it was: who
 /// it is for, their discount, and any credit from goods they brought back.
 class HeldCart {
-  const HeldCart._(this.cart);
+  const HeldCart._(this.cart, this.bill);
   final CartState cart;
 
-  static String encode(CartState cart) => jsonEncode({
+  /// The open bill this sale pays, so that recalling it still closes the bill.
+  final OpenTab? bill;
+
+  static String encode(CartState cart, {OpenTab? bill}) => jsonEncode({
+        'bill': ?bill?.toJson(),
         'items': cart.items.map((e) => e.toJson()).toList(),
         'discount': cart.discount,
         'discountType': cart.discountType.name,
@@ -241,7 +249,7 @@ class HeldCart {
       exchangeCredit: (map['exchangeCredit'] as num?)?.toDouble() ?? 0,
       exchangeSaleId: map['exchangeSaleId']?.toString(),
       exchangeReturnId: map['exchangeReturnId']?.toString(),
-    ));
+    ), map['bill'] is Map ? OpenTab.fromJson(Map<String, dynamic>.from(map['bill'] as Map)) : null);
   }
 }
 
@@ -336,38 +344,50 @@ class CartController extends StateNotifier<CartState> {
     _updateQty(productId, clamped);
   }
 
-  void increment(String productId) {
-    final item = state.items.firstWhere((i) => i.productId == productId, orElse: () => _missing());
-    if (item.productId.isEmpty) return;
+  /// Which line is meant. A bill can hold one product at two prices, so the row
+  /// that was pressed says so; anything else means the first of that product.
+  int _at(String productId, CartItem? line) {
+    final exact = line == null ? -1 : state.items.indexWhere((i) => identical(i, line));
+    return exact >= 0 ? exact : state.items.indexWhere((i) => i.productId == productId);
+  }
+
+  void increment(String productId, {CartItem? line}) {
+    final at = _at(productId, line);
+    if (at < 0) return;
+    final item = state.items[at];
     final next = _round(item.quantity + item.step);
     if (next > item.maxQuantity + _epsilon) return;
-    _updateQty(productId, next);
+    _updateQty(productId, next, line: item);
   }
 
   /// Put a basket back exactly as it was, for the Undo after clearing it.
   void restore(CartState previous) => state = previous;
 
-  void decrement(String productId) {
-    final item = state.items.firstWhere((i) => i.productId == productId, orElse: () => _missing());
-    if (item.productId.isEmpty) return;
+  void decrement(String productId, {CartItem? line}) {
+    final at = _at(productId, line);
+    if (at < 0) return;
+    final item = state.items[at];
     final next = _round(item.quantity - item.step);
     if (next <= 0) {
-      remove(productId);
+      remove(productId, line: item);
     } else {
-      _updateQty(productId, next);
+      _updateQty(productId, next, line: item);
     }
   }
 
-  void _updateQty(String productId, double q) {
+  void _updateQty(String productId, double q, {CartItem? line}) {
+    final at = _at(productId, line);
     state = state.copyWith(
-      items: state.items
-          .map((i) => i.productId == productId ? i.copyWith(quantity: q) : i)
-          .toList(),
+      items: [
+        for (final (n, i) in state.items.indexed) n == at ? i.copyWith(quantity: q) : i,
+      ],
     );
   }
 
-  void remove(String productId) {
-    state = state.copyWith(items: state.items.where((i) => i.productId != productId).toList());
+  void remove(String productId, {CartItem? line}) {
+    final at = _at(productId, line);
+    if (at < 0) return;
+    state = state.copyWith(items: [...state.items]..removeAt(at));
   }
 
   /// Put an already-built line on the cart, as it stands.
@@ -377,7 +397,17 @@ class CartController extends StateNotifier<CartState> {
   /// [addProduct] would silently reprice a bill at today's menu. Appended, not
   /// prepended, so a recalled bill reads in the order it was ordered.
   void addLine(CartItem item) {
-    state = state.copyWith(items: [...state.items, item]);
+    final at = state.items.indexWhere(
+      (i) => i.productId == item.productId && i.price == item.price && i.listPrice == item.listPrice,
+    );
+    state = state.copyWith(
+      items: at < 0
+          ? [...state.items, item]
+          : [
+              for (final (n, i) in state.items.indexed)
+                n == at ? i.copyWith(quantity: _round(i.quantity + item.quantity)) : i,
+            ],
+    );
   }
 
   void clear() {
@@ -403,10 +433,6 @@ class CartController extends StateNotifier<CartState> {
 
   void clearExchange() {
     state = state.copyWith(clearExchange: true);
-  }
-
-  void replaceItems(List<CartItem> items) {
-    state = state.copyWith(items: items);
   }
 
   /// Bring a held sale back onto an empty till, keeping the till's own tax
@@ -441,9 +467,16 @@ class CartController extends StateNotifier<CartState> {
         appliedStoreCredit: 0,
       );
     } else {
+      // Somebody else: the last customer's credit is not theirs to spend, and
+      // the last customer's number would be saved as theirs.
+      final before = state.customer;
+      final swapped = before != null && before.id != customer.id;
+      final phone = customer.phone ?? (swapped ? null : state.customerPhone);
       state = state.copyWith(
         customer: customer,
-        customerPhone: customer.phone ?? state.customerPhone,
+        customerPhone: phone,
+        clearCustomerPhone: phone == null,
+        appliedStoreCredit: swapped ? 0 : null,
       );
     }
   }
@@ -506,17 +539,6 @@ class CartController extends StateNotifier<CartState> {
 final StateNotifierProvider<CartController, CartState> cartProvider =
     StateNotifierProvider<CartController, CartState>((ref) {
   return CartController();
-});
-
-/// Live totals for the current cart. Recomputes whenever the cart changes.
-final Provider<CartTotals> cartTotalsProvider = Provider<CartTotals>((ref) {
-  return ref.watch(cartProvider).totals();
-});
-
-/// Whether the current cart can be charged (items + method chosen + enough
-/// cash for cash payments).
-final Provider<bool> canChargeProvider = Provider<bool>((ref) {
-  return ref.watch(chargeBlockerProvider) == null;
 });
 
 /// Human-readable reason the cart can't be charged yet, or null when it can.

@@ -59,7 +59,7 @@ String refundMethodLabel(String method) => switch (method) {
 /// with no customer to hold it, so neither is offered.
 List<String> refundMethodsFor(Sale sale, StoreSettings settings) {
   final hasCustomer = (sale.customerId ?? '').isNotEmpty;
-  final owes = sale.total - sale.amountPaid > 0.005;
+  final owes = sale.balanceDue > 0;
   final tenders = [for (final m in settings.effectiveMethods) m.name];
   final cash = tenders.where(settings.isCashMethod).firstOrNull;
   return [
@@ -280,6 +280,7 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
       // offline-first, so by the time a queued return is pushed the customer
       // has their money and has gone.
       final overrideId = await _approvalForRefund();
+      if (!mounted) return;
       if (overrideId == _declined) {
         setState(() => _saving = false);
         return;
@@ -301,7 +302,7 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
       final record = await ref.read(returnsRepositoryProvider).createReturn(
             originalSale: widget.sale,
             items: items,
-            taxRefund: _taxRefund,
+            refund: _refund,
             refundMethod: _refundMethod,
             overrideId: overrideId,
           );
@@ -310,6 +311,7 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
       if (!mounted) return;
       Navigator.pop(context, record);
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _saving = false;
         _error = e.toString();
@@ -439,12 +441,14 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
                     _summaryLine('Goods', _subtotal),
                     _summaryLine('Tax', _taxRefund),
                   ],
+                  if (_refund.storeCredit > 0)
+                    _summaryLine('Back to their store credit', -_refund.storeCredit),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text('To give back', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
                       Text(
-                        formatCurrency(_totalRefund, widget.settings),
+                        formatCurrency(_refund.handBack, widget.settings),
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 20,
@@ -468,7 +472,7 @@ class _ReturnFormDialogState extends ConsumerState<ReturnFormDialog> {
         TextButton(onPressed: _saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
         MoneyButton(
           busy: _saving,
-          label: _anySelected ? 'Refund ${formatCurrency(_totalRefund, widget.settings)}' : 'Refund',
+          label: _anySelected ? 'Refund ${formatCurrency(_refund.handBack, widget.settings)}' : 'Refund',
           onPressed: _anySelected ? _submit : null,
         ),
       ],

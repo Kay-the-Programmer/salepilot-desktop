@@ -33,6 +33,10 @@ Uint8List buildBillEscPos(
   // that disagrees with the till by a kwacha is a bill the venue stops
   // printing — and a venue selling both zero-rated food and standard-rated
   // drink has a mixed bill on every table, which one flat rate gets wrong.
+  // A member's promised reward is taken off when the bill reaches the till, so
+  // the paper has to show it or the table is asked for more than it pays.
+  final percent = tab.offerDiscountPercent ?? 0;
+  final gross = tab.items.fold<double>(0, (sum, i) => sum + i.lineTotal);
   final taxes = computeTax(
     [
       for (final item in tab.items)
@@ -42,9 +46,7 @@ Uint8List buildBillEscPos(
           taxClass: toTaxClass(item.taxClass),
         ),
     ],
-    // Nothing is discounted on an open bill; a discount is taken at the till
-    // when the bill is settled.
-    0,
+    percent > 0 ? gross * percent / 100 : 0,
     TaxConfig(
       standardRatePct: settings.taxRate,
       pricesIncludeTax: settings.pricesIncludeTax,
@@ -97,9 +99,12 @@ Uint8List buildBillEscPos(
 
   // ── Money ──
   b.columnsRow('Subtotal', money(net));
+  if (taxes.discount > 0) {
+    b.columnsRow(tab.offerLabel ?? 'Discount', '-${money(taxes.discount)}');
+  }
   if (tax > 0) {
     b.columnsRow(
-      taxLineLabel(netOfGoods: net, tax: tax, settings: settings),
+      taxLineLabel(netOfGoods: net - taxes.discount, tax: tax, settings: settings),
       money(tax),
     );
   }
@@ -122,8 +127,10 @@ Uint8List buildBillEscPos(
 }
 
 String _row(int columns, String left, String right) {
-  final gap = (columns - left.length - right.length).clamp(1, columns);
-  return '$left${' ' * gap}$right';
+  final room = (columns - right.length - 1).clamp(0, columns);
+  final l = left.length > room ? left.substring(0, room) : left;
+  final gap = (columns - l.length - right.length).clamp(0, columns);
+  return '$l${' ' * gap}$right';
 }
 
 String _clip(String value, int max) =>

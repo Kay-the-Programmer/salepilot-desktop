@@ -8,7 +8,15 @@ import '../../../core/theme.dart';
 import '../../../data/models/category.dart';
 import 'category_picker_dialog.dart';
 import 'image_picker_field.dart';
+import '../../../core/stock/product_checks.dart';
+import '../../../data/api/api_client.dart';
 import '../../../shared/app_ui.dart';
+import '../checks/product_draft.dart';
+import '../checks/sheet_parts.dart';
+import '../checks/stock_sheets.dart';
+import '../checks/till_stock_desk.dart';
+import '../../../shared/toast.dart';
+import 'product_edit_dialog.dart';
 
 /// Create a brand-new product. Offline-first: if the server is unreachable,
 /// we still create a local-only row with a `local-*` ID and queue the POST.
@@ -28,7 +36,7 @@ class ProductCreateDialog extends ConsumerStatefulWidget {
       _ProductCreateDialogState();
 }
 
-class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
+class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> with CheckGate {
   final _formKey = GlobalKey<FormState>();
   late final _nameCtrl = TextEditingController()
     // Rebuild on name change so the AI button enables/disables in sync
@@ -37,12 +45,11 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
   final _skuCtrl = TextEditingController();
   final _barcodeCtrl = TextEditingController();
   final _brandCtrl = TextEditingController();
-  final _priceCtrl = TextEditingController();
-  final _costCtrl = TextEditingController();
-  final _stockCtrl = TextEditingController(text: '0');
+  late final _draft = ProductDraft(name: _nameCtrl, sku: _skuCtrl, barcode: _barcodeCtrl);
+  String? _error;
   final _reorderCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
-  String _unitOfMeasure = 'unit';
+  String get _unitOfMeasure => _draft.kg ? 'kg' : 'unit';
   Category? _category;
   List<String> _imagePaths = const [];
   bool _busy = false;
@@ -54,9 +61,7 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
     _skuCtrl.dispose();
     _barcodeCtrl.dispose();
     _brandCtrl.dispose();
-    _priceCtrl.dispose();
-    _costCtrl.dispose();
-    _stockCtrl.dispose();
+    _draft.dispose();
     _reorderCtrl.dispose();
     _descCtrl.dispose();
     super.dispose();
@@ -70,12 +75,15 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
     if (!_formKey.currentState!.validate()) return;
     // Category is required by the backend.
     if (_category == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please choose a category')),
-      );
+      Toaster.of(context).show('Choose a category', problem: true);
       return;
     }
+    final problem = _draft.cost.problem ??
+        (_draft.price.text.trim().isEmpty ? 'Enter what you sell it for.' : null);
+    setState(() => _error = problem);
+    if (problem != null || !passChecks()) return;
     setState(() => _busy = true);
+    final cost = _draft.cost.each > 0 ? _draft.cost.patch : null;
     try {
       final repo = ref.read(productsRepositoryProvider);
       final created = await repo.createProduct(
@@ -84,9 +92,11 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
         barcode: _emptyToNull(_barcodeCtrl.text),
         brand: _emptyToNull(_brandCtrl.text),
         categoryId: _category!.id,
-        price: double.parse(_priceCtrl.text),
-        costPrice: double.tryParse(_costCtrl.text),
-        initialStock: double.tryParse(_stockCtrl.text) ?? 0,
+        price: _draft.priceValue,
+        costPrice: cost?.cost,
+        unitsPerBox: cost?.perCrate,
+        boxCost: cost?.cratePrice,
+        initialStock: _draft.openingStock,
         reorderPoint: double.tryParse(_reorderCtrl.text),
         description: _descCtrl.text.trim().isEmpty
             ? null
@@ -98,27 +108,48 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
       ref.read(syncEngineProvider).drain();
       if (mounted) {
         Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              created.id.startsWith('local-')
-                  ? 'Saved "${created.name}" — will sync when online'
-                  : 'Created "${created.name}"',
-            ),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+        Toaster.of(context).show(created.id.startsWith('local-')
+                  ? 'Saved "${created.name}"\nIt goes to your shop when you are back online.'
+                  : 'Created "${created.name}"');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to create product: $e')),
+        Toaster.of(context).show(
+          e is ApiException ? e.message : 'Could not save the product\nTry again.',
+          problem: true,
         );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  @override
+  List<Check> get checks => _draft.name.text.trim().isEmpty && _draft.priceValue == 0
+      ? const []
+      : _draft.checks(ref.read(stockDeskProvider));
+
+  Future<void> _fix(CheckFix fix) async {
+    if (fix.kind != FixKind.open) {
+      setState(() => _draft.apply(fix));
+      return;
+    }
+    final desk = ref.read(stockDeskProvider);
+    final all = await ref.read(productsRepositoryProvider).watchAll().first;
+    final other = all.where((p) => p.id == fix.productId).firstOrNull;
+    if (other == null || !mounted) return;
+    final item = checkItemOf(other);
+    if (item.archived || !item.counted) {
+      await ProductEditDialog.show(context, other);
+    } else if (await openStockSheet(context, desk, item) && mounted) {
+      // It was a delivery of something already in the shop.
+      Navigator.of(context).pop();
+    }
+  }
+
+  Widget _checksAt(Set<CheckField> at) => checkList(_fix, at: at);
+
+  void _changed() => setState(() => _error = null);
 
   String? _emptyToNull(String s) => s.trim().isEmpty ? null : s.trim();
 
@@ -130,9 +161,7 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
     if (_generatingDescription) return;
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a product name first')),
-      );
+      Toaster.of(context).show('Enter a product name first', problem: true);
       return;
     }
     setState(() => _generatingDescription = true);
@@ -146,9 +175,7 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
       setState(() => _descCtrl.text = text);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(_aiErrorMessage(e))),
-        );
+        Toaster.of(context).show(_aiErrorMessage(e), problem: true);
       }
     } finally {
       if (mounted) setState(() => _generatingDescription = false);
@@ -167,6 +194,9 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    // Compared with everything in the shop, so it has to be here.
+    ref.watch(checkItemsProvider);
+    watchChecks();
     return Dialog(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 640, maxHeight: 720),
@@ -225,6 +255,7 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
                 required: true,
                 child: TextFormField(
                   controller: _skuCtrl,
+                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(hintText: 'COKE-500'),
                   validator: (v) => (v == null || v.trim().isEmpty)
                       ? 'SKU is required'
@@ -238,12 +269,14 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
                 label: 'Barcode',
                 child: TextFormField(
                   controller: _barcodeCtrl,
+                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(hintText: 'Optional'),
                 ),
               ),
             ),
           ],
         ),
+        _checksAt(const {CheckField.name, CheckField.barcode, CheckField.sku}),
         const SizedBox(height: AppTokens.s3),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -268,100 +301,20 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
           ],
         ),
         const SizedBox(height: AppTokens.s5),
-        _sectionTitle('Pricing', scheme),
+        _sectionTitle('Cost and price', scheme),
         const SizedBox(height: AppTokens.s3),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: LabeledField(
-                label: 'Selling price',
-                required: true,
-                child: TextFormField(
-                  controller: _priceCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                  ],
-                  decoration: const InputDecoration(hintText: '0.00'),
-                  validator: (v) {
-                    final p = double.tryParse(v ?? '');
-                    if (p == null) return 'Required, must be a number';
-                    if (p < 0) return 'Cannot be negative';
-                    return null;
-                  },
-                ),
-              ),
-            ),
-            const SizedBox(width: AppTokens.s3),
-            Expanded(
-              child: LabeledField(
-                label: 'Cost price',
-                helper: 'For margin reporting',
-                child: TextFormField(
-                  controller: _costCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                  ],
-                  decoration: const InputDecoration(hintText: '0.00'),
-                  validator: (v) {
-                    if (v == null || v.isEmpty) return null;
-                    final p = double.tryParse(v);
-                    if (p == null) return 'Must be a number';
-                    if (p < 0) return 'Cannot be negative';
-                    return null;
-                  },
-                ),
-              ),
-            ),
-          ],
-        ),
+        SoldBy(kg: _draft.kg, onChanged: (kg) => setState(() => _draft.kg = kg)),
+        const SizedBox(height: AppTokens.s3),
+        DraftMoney(draft: _draft, desk: ref.read(stockDeskProvider), onChanged: _changed),
+        _checksAt(const {CheckField.price}),
+        ErrorLine(_error),
         const SizedBox(height: AppTokens.s5),
         _sectionTitle('Inventory', scheme),
         const SizedBox(height: AppTokens.s3),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: LabeledField(
-                label: 'Unit',
-                child: SegmentedButton<String>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: 'unit', label: Text('Unit')),
-                    ButtonSegment(value: 'kg', label: Text('Weighed (kg)')),
-                  ],
-                  selected: {_unitOfMeasure},
-                  onSelectionChanged: (s) =>
-                      setState(() => _unitOfMeasure = s.first),
-                ),
-              ),
-            ),
-            const SizedBox(width: AppTokens.s3),
-            Expanded(
-              child: LabeledField(
-                label: 'Starting stock',
-                child: TextFormField(
-                  controller: _stockCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                  ],
-                  decoration: const InputDecoration(hintText: '0'),
-                  validator: (v) {
-                    if (v == null || v.isEmpty) return null;
-                    final p = double.tryParse(v);
-                    if (p == null) return 'Must be a number';
-                    if (p < 0) return 'Cannot be negative';
-                    return null;
-                  },
-                ),
-              ),
-            ),
+            Expanded(flex: 2, child: OpeningStock(draft: _draft, onChanged: _changed)),
             const SizedBox(width: AppTokens.s3),
             Expanded(
               child: LabeledField(
@@ -387,6 +340,7 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
             ),
           ],
         ),
+        _checksAt(const {CheckField.stock}),
         const SizedBox(height: AppTokens.s5),
         _sectionTitle('Photos', scheme),
         const SizedBox(height: AppTokens.s3),
@@ -479,7 +433,7 @@ class _ProductCreateDialogState extends ConsumerState<ProductCreateDialog> {
         ),
         FilledButton(
           onPressed: _busy ? null : _save,
-          child: _busy ? const BusyDot() : const Text('Create product'),
+          child: _busy ? const BusyDot() : Text(saveLabel(checksWaiting, 'Create product')),
         ),
       ],
     );

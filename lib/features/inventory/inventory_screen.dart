@@ -8,22 +8,25 @@ import '../../core/responsive.dart';
 import '../../core/theme.dart';
 import '../../data/models/product.dart';
 import '../../core/reorder.dart';
+import '../../core/stock/product_checks.dart';
 import '../../data/models/store_settings.dart';
 import '../../shared/currency.dart';
 import '../../shared/tap_guard.dart';
 import '../auth/auth_controller.dart';
 import '../help/user_guide_screen.dart';
 import '../pos/pos_data_controller.dart';
+import 'checks/needs_look.dart';
+import 'checks/stock_sheets.dart';
+import 'checks/till_stock_desk.dart';
 import 'inventory_controller.dart';
 import 'low_stock_pdf.dart';
 import 'stock_take_screen.dart';
 import 'widgets/product_create_dialog.dart';
 import 'widgets/product_edit_dialog.dart';
 import 'widgets/product_picker_dialog.dart';
-import 'widgets/receive_shipment_dialog.dart';
 import 'widgets/stock_activity_dialog.dart';
-import 'widgets/stock_adjustment_dialog.dart';
 import '../../shared/app_ui.dart';
+import '../../shared/toast.dart';
 
 class InventoryScreen extends ConsumerStatefulWidget {
   const InventoryScreen({super.key});
@@ -54,19 +57,19 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
   Future<void> _refreshFromServer() async {
     setState(() => _refreshing = true);
     String message;
+    var failed = false;
     try {
       // Push queued changes first so the server's copy is the newer one.
       await ref.read(syncEngineProvider).drain();
       final count = await ref.read(productsRepositoryProvider).pullFromServer();
       message = 'Catalog updated · $count item${count == 1 ? '' : 's'}';
     } catch (e) {
-      message = 'Could not reach the server — showing saved data';
+      message = 'Could not reach the server\nShowing the products saved on this computer.';
+      failed = true;
     }
     if (!mounted) return;
     setState(() => _refreshing = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-    );
+    Toaster.of(context).show(message, problem: failed);
   }
 
   @override
@@ -78,6 +81,13 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
     final pending = ref.watch(pendingStockAdjustmentsProvider);
     final failed = ref.watch(failedStockAdjustmentsProvider).valueOrNull ?? 0;
     final settings = ref.watch(posDataProvider).settings ?? StoreSettings();
+    final issues = ref.watch(productIssuesProvider);
+    // The last one was just put right: back to the whole list.
+    ref.listen(productIssuesProvider, (_, next) {
+      if (next.isEmpty && ref.read(inventoryControllerProvider).filter == StockFilter.needsLook) {
+        ref.read(inventoryControllerProvider.notifier).setFilter(StockFilter.all);
+      }
+    });
     // On narrow windows the labelled CTAs would overflow the app bar, so
     // collapse them to icon buttons.
     final compactBar = context.isMedium;
@@ -219,6 +229,21 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
               onPick: ref.read(inventoryControllerProvider.notifier).setFilter,
             ),
           ),
+          if (issues.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppTokens.s5, 0, AppTokens.s5, AppTokens.s4),
+              child: NeedsLook(
+                issues: issues,
+                showing: filter == StockFilter.needsLook,
+                onShow: (on) => ref
+                    .read(inventoryControllerProvider.notifier)
+                    .setFilter(on ? StockFilter.needsLook : StockFilter.all),
+                onFix: () => guard(
+                  () => openFixRun(context, ref.read(stockDeskProvider)),
+                  tag: 'fix',
+                ),
+              ),
+            ),
           // Stacks on narrow windows so the filter never squeezes the search.
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppTokens.s5),
@@ -352,13 +377,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
       subtitle: 'Pick the product you\'re receiving',
     );
     if (picked == null || !context.mounted) return;
-    await ReceiveShipmentDialog.show(
-      context,
-      product: picked,
-      settings: settings,
-    );
+    await openStockSheet(context, ref.read(stockDeskProvider), checkItemOf(picked));
   }
-
 
 }
 
@@ -427,16 +447,19 @@ class _ProductList extends ConsumerWidget {
             product: p,
             settings: settings,
             canManage: canManage,
-            onAdjust: () => StockAdjustmentDialog.show(
+            issue: ref.watch(productIssuesProvider.select((all) => all[p.id])),
+            onFix: () => openFixRun(context, ref.read(stockDeskProvider), startAt: p.id),
+            onAdjust: () => openStockSheet(
               context,
-              product: p,
-              settings: settings,
+              ref.read(stockDeskProvider),
+              checkItemOf(p, storeThreshold: settings.lowStockThreshold.toDouble()),
+              direction: StockDirection.count,
             ),
             onEdit: () => ProductEditDialog.show(context, p),
-            onReceive: () => ReceiveShipmentDialog.show(
+            onReceive: () => openStockSheet(
               context,
-              product: p,
-              settings: settings,
+              ref.read(stockDeskProvider),
+              checkItemOf(p, storeThreshold: settings.lowStockThreshold.toDouble()),
             ),
             onViewHistory: () => StockActivityDialog.show(
               context,
@@ -450,14 +473,9 @@ class _ProductList extends ConsumerWidget {
                   );
               ref.read(syncEngineProvider).drain();
               if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(p.isActive
+                Toaster.of(context).show(p.isActive
                         ? 'Archived "${p.name}"'
-                        : 'Restored "${p.name}"'),
-                    duration: const Duration(seconds: 2),
-                  ),
-                );
+                        : 'Restored "${p.name}"');
               }
             },
             onDelete: () async {
@@ -490,9 +508,7 @@ class _ProductList extends ConsumerWidget {
               await ref.read(productsRepositoryProvider).deleteProduct(p.id);
               ref.read(syncEngineProvider).drain();
               if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Deleted "${p.name}"')),
-                );
+                Toaster.of(context).show('Deleted "${p.name}"');
               }
             },
           ),
@@ -510,6 +526,8 @@ class _ProductRow extends StatelessWidget {
     required this.product,
     required this.settings,
     required this.canManage,
+    required this.issue,
+    required this.onFix,
     required this.onAdjust,
     required this.onEdit,
     required this.onReceive,
@@ -523,6 +541,10 @@ class _ProductRow extends StatelessWidget {
 
   /// Holds `inventory:manage`. False hides every write action on the row.
   final bool canManage;
+
+  /// The mistake most worth fixing on it, if there is one.
+  final ProductIssue? issue;
+  final VoidCallback onFix;
   final VoidCallback onAdjust;
   final VoidCallback onEdit;
   final VoidCallback onReceive;
@@ -558,7 +580,7 @@ class _ProductRow extends StatelessWidget {
         imageUrl: p.imageUrls.isEmpty ? null : p.imageUrls.first,
       ),
       title: p.name,
-      subtitle: Text(low ? '${p.sku} · Reorder at ${_plain(thresholdFor(p.reorderPoint, settings.lowStockThreshold))}' : p.sku),
+      subtitle: Text(issue != null ? '${p.sku} · ${issue!.id.label}' : low ? '${p.sku} · Reorder at ${_plain(thresholdFor(p.reorderPoint, settings.lowStockThreshold))}' : p.sku),
       value: formatCurrency(p.price, settings),
       below: Padding(padding: const EdgeInsets.only(top: 2), child: status),
       onTap: !canManage
@@ -582,6 +604,22 @@ class _ProductRow extends StatelessWidget {
               onPressed: onToggleArchive,
             )
           else ...[
+            if (issue != null)
+              Tooltip(
+                message: 'Fix: ${issue!.id.label}',
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    foregroundColor: StatusChip.readable(
+                      issue!.id == IssueId.loss || issue!.id == IssueId.extraZero
+                          ? AppTokens.brandDanger
+                          : AppTokens.brandWarning,
+                      Theme.of(context).brightness,
+                    ),
+                  ),
+                  onPressed: onFix,
+                  child: const Text('Fix'),
+                ),
+              ),
             IconButton(
               icon: const Icon(Symbols.edit_rounded),
               tooltip: 'Edit product',
@@ -593,7 +631,7 @@ class _ProductRow extends StatelessWidget {
               onSelected: (run) => run(),
               itemBuilder: (_) => [
                 if (counted) ...[
-                  menuItem(onAdjust, Symbols.tune_rounded, 'Adjust stock'),
+                  menuItem(onAdjust, Symbols.tune_rounded, 'Change stock'),
                   menuItem(onReceive, Symbols.move_to_inbox_rounded, 'Receive stock'),
                 ],
                 menuItem(onViewHistory, Symbols.history_rounded, 'View history'),
@@ -646,6 +684,11 @@ class _EmptyState extends StatelessWidget {
         Symbols.archive_rounded,
         'No archived products',
         'Products you archive will show here.',
+      ),
+      StockFilter.needsLook => (
+        Symbols.check_circle_rounded,
+        'Nothing needs a look',
+        'Everything you sell has a sensible price and cost.',
       ),
       StockFilter.all => (
         Symbols.inventory_2_rounded,

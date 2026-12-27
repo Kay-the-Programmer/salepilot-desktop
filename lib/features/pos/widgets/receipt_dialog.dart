@@ -13,6 +13,7 @@ import '../../../data/models/store_settings.dart';
 import '../../../shared/currency.dart';
 import '../../../core/tax/tax_label.dart';
 import '../../../shared/app_ui.dart';
+import '../../../shared/toast.dart';
 
 class ReceiptDialog extends StatelessWidget {
   const ReceiptDialog({super.key, required this.sale, required this.settings, this.attendedBy});
@@ -238,9 +239,9 @@ class _Actions extends ConsumerWidget {
               icon: const Icon(Symbols.chat_rounded),
               tooltip: 'Send on WhatsApp to ${sale.customerPhone}',
               onPressed: () async {
-                final messenger = ScaffoldMessenger.of(context);
+                final toaster = Toaster.of(context);
                 if (!await openExternalUrl(whatsApp)) {
-                  messenger.showSnackBar(const SnackBar(content: Text('Could not open WhatsApp')));
+                  toaster.show('Could not open WhatsApp', problem: true);
                 }
               },
             ),
@@ -252,12 +253,12 @@ class _Actions extends ConsumerWidget {
               icon: const Icon(Symbols.print_rounded),
               label: const Text('Print receipt'),
               onPressed: () async {
-                final messenger = ScaffoldMessenger.of(context);
+                final toaster = Toaster.of(context);
                 final printer = ref.read(receiptPrinterProvider);
                 try {
                   await printer.printReceipt(sale, settings, attendedBy: attendedBy);
                 } on PrintFailure catch (e) {
-                  messenger.showSnackBar(SnackBar(content: Text(e.message)));
+                  toaster.show(e.message, problem: true);
                 }
               },
             ),

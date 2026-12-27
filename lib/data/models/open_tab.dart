@@ -31,6 +31,14 @@ class OpenTabItem {
 
   double get lineTotal => price * quantity;
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'productId': productId,
+        'name': name,
+        'price': price,
+        'quantity': quantity,
+      };
+
   static double _d(dynamic v) {
     if (v == null) return 0;
     if (v is num) return v.toDouble();
@@ -99,6 +107,45 @@ class OpenTab {
   /// a quote. Discounts and tax are the sale's business and are computed
   /// server-side at payment.
   final double subtotal;
+
+  /// Enough of it to go with a held sale and be found again.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'openedAt': openedAt,
+        'items': [for (final i in items) i.toJson()],
+      };
+
+  /// How many of each thing, at each price, are on it.
+  Map<String, double> get lines {
+    final out = <String, double>{};
+    for (final i in items) {
+      out.update('${i.productId ?? ''}@${i.price}', (q) => q + i.quantity, ifAbsent: () => i.quantity);
+    }
+    return out;
+  }
+
+  /// What [cart] holds that is not on this bill yet, or null when something
+  /// that is on the bill has been taken out of the cart.
+  List<Map<String, dynamic>>? newIn(Iterable<({String productId, double quantity})> cart) {
+    final had = <String, double>{};
+    for (final i in items) {
+      had.update(i.productId ?? '', (q) => q + i.quantity, ifAbsent: () => i.quantity);
+    }
+    final has = <String, double>{};
+    for (final i in cart) {
+      has.update(i.productId, (q) => q + i.quantity, ifAbsent: () => i.quantity);
+    }
+    if (had.entries.any((e) => (has[e.key] ?? 0) < e.value - 1e-6)) return null;
+    return [
+      for (final e in has.entries)
+        if (e.value - (had[e.key] ?? 0) > 1e-6)
+          {
+            'productId': e.key,
+            'quantity': ((e.value - (had[e.key] ?? 0)) * 1000).roundToDouble() / 1000,
+          },
+    ];
+  }
 
   bool get isOpen => status == 'open';
   bool get isSettling => status == 'settling';

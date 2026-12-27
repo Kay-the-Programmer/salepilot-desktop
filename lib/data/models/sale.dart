@@ -1,3 +1,4 @@
+import '../../core/money.dart';
 import '../../core/tax/refund.dart';
 import '../../core/tax/tax_engine.dart';
 
@@ -204,6 +205,7 @@ class Sale {
     this.soldBy,
     this.deliveryFee = 0,
     this.totalRefunded = 0,
+    this.returnedOnAccount = 0,
     this.originalTotal,
     this.taxBreakdown,
   });
@@ -262,6 +264,10 @@ class Sale {
   /// refund, and the server enforces it.
   final double totalRefunded;
 
+  /// Of [totalRefunded], what came off what the customer owes instead of being
+  /// paid back.
+  final double returnedOnAccount;
+
   /// What the customer was CHARGED, before anything was given back.
   ///
   /// Not the same as [total], and the difference is a real trap. The sales
@@ -288,16 +294,36 @@ class Sale {
   /// The one figure a refund must be worked out from. See [originalTotal].
   double get chargedTotal => originalTotal ?? total;
 
-  Sale copyWith({String? customerName}) => Sale(
+  /// What the customer still owes on this sale: the ONE place it is worked out.
+  ///
+  /// The server sends [total] and [amountPaid] with refunds already taken off
+  /// both, so what was returned on account has to come off as well. Without it
+  /// a customer who brought unpaid goods back was still asked for them.
+  double get balanceDue {
+    final owed = round2(total - amountPaid - returnedOnAccount);
+    return owed <= 0.005 ? 0 : owed;
+  }
+
+  /// Every payment ever taken on the sale. [amountPaid] drops when goods come
+  /// back, so two copies of a sale are compared on this.
+  double get paidBeforeRefunds => round2(amountPaid + totalRefunded);
+
+  Sale copyWith({
+    String? customerName,
+    double? total,
+    double? amountPaid,
+    String? paymentStatus,
+    List<Payment>? payments,
+  }) => Sale(
         transactionId: transactionId,
         timestamp: timestamp,
         cart: cart,
         subtotal: subtotal,
         tax: tax,
         discount: discount,
-        total: total,
-        amountPaid: amountPaid,
-        paymentStatus: paymentStatus,
+        total: total ?? this.total,
+        amountPaid: amountPaid ?? this.amountPaid,
+        paymentStatus: paymentStatus ?? this.paymentStatus,
         storeCreditUsed: storeCreditUsed,
         customerId: customerId,
         customerName: customerName ?? this.customerName,
@@ -305,7 +331,7 @@ class Sale {
         cashReceived: cashReceived,
         changeDue: changeDue,
         dueDate: dueDate,
-        payments: payments,
+        payments: payments ?? this.payments,
         channel: channel,
         attendedBy: attendedBy,
         tabLabel: tabLabel,
@@ -313,6 +339,7 @@ class Sale {
         soldBy: soldBy,
         deliveryFee: deliveryFee,
         totalRefunded: totalRefunded,
+        returnedOnAccount: returnedOnAccount,
         originalTotal: originalTotal,
         taxBreakdown: taxBreakdown,
       );
@@ -359,6 +386,19 @@ class Sale {
                 'tax': row.tax,
               },
           ],
-        'refundStatus': 'none',
+        // Kept on the local copy: without them a saved sale forgot what had
+        // gone back, and the next return on it was quoted from the wrong total.
+        // Absent on a sale nothing has come back on, which is every new one.
+        if (deliveryFee > 0) 'deliveryFee': deliveryFee,
+        if (originalTotal != null) 'originalTotal': originalTotal,
+        if (totalRefunded > 0) ...{
+          'totalRefunded': totalRefunded,
+          'returnedOnAccount': returnedOnAccount,
+        },
+        'refundStatus': totalRefunded <= 0
+            ? 'none'
+            : totalRefunded >= chargedTotal + storeCreditUsed - 0.01
+                ? 'fully_refunded'
+                : 'partially_refunded',
       };
 }

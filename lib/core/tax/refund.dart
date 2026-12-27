@@ -24,6 +24,7 @@
 /// never strand on, or overrun, a sale.
 library;
 
+import '../money.dart';
 import 'tax_engine.dart';
 
 class SoldLine {
@@ -108,18 +109,22 @@ class RefundResult {
     required this.amount,
     required this.tax,
     required this.net,
+    this.storeCredit = 0,
   });
 
+  /// The whole refund, store credit included: the figure the server books.
   final double amount;
   final double tax;
   final double net;
 
-  static const zero = RefundResult(amount: 0, tax: 0, net: 0);
-}
+  /// The part that goes back to the customer's store credit, on a sale that
+  /// was partly paid with it.
+  final double storeCredit;
 
-double _round2(double n) {
-  if (n.isNaN || n.isInfinite) return 0;
-  return ((n + 1e-9) * 100).round() / 100;
+  /// The rest: handed over, taken off what they owe, or spent on an exchange.
+  double get handBack => round2(amount - storeCredit);
+
+  static const zero = RefundResult(amount: 0, tax: 0, net: 0);
 }
 
 double _num(Object? v) {
@@ -154,7 +159,7 @@ bool pricesIncludedTax(
     0,
     (a, l) => a + _num(l.price) * _num(l.quantity),
   );
-  return _num(sale.subtotal) < _round2(gross) - 0.01;
+  return _num(sale.subtotal) < round2(gross) - 0.01;
 }
 
 RefundResult computeRefund(
@@ -202,11 +207,11 @@ RefundResult computeRefund(
     amount += u.gross * q * k;
     tax += u.tax * q * k;
   }
-  amount = _round2(amount);
-  tax = _round2(tax);
+  amount = round2(amount);
+  tax = round2(tax);
 
   // Taking everything still on the sale: give back exactly what is left.
-  final remaining = _round2(
+  final remaining = round2(
     _num(sale.total) - _num(sale.deliveryFee) - _num(sale.alreadyRefunded),
   );
   final refundable = remaining < 0 ? 0.0 : remaining;
@@ -218,10 +223,10 @@ RefundResult computeRefund(
     return now >= left - 0.0001;
   });
   if (takesAll || amount > refundable) {
-    tax = amount > 0 ? _round2(tax * (refundable / amount)) : 0;
+    tax = amount > 0 ? round2(tax * (refundable / amount)) : 0;
     amount = refundable;
   }
-  return RefundResult(amount: amount, tax: tax, net: _round2(amount - tax));
+  return RefundResult(amount: amount, tax: tax, net: round2(amount - tax));
 }
 
 /// The refund for [returned] off [sale], as the server will work it out.
@@ -234,7 +239,10 @@ RefundResult refundForSale({
   required List<SoldLine> soldLines,
   required Map<String, double> returnedQuantities,
   required double saleSubtotal,
+  /// What the sale charged after store credit; the credit is added back here,
+  /// because the server refunds everything the customer paid.
   required double saleTotal,
+  double storeCreditUsed = 0,
   required double deliveryFee,
   required double alreadyRefunded,
   required List<SaleTaxRow>? taxBreakdown,
@@ -245,16 +253,29 @@ RefundResult refundForSale({
       if (entry.value > 0) (productId: entry.key, quantity: entry.value),
   ];
   if (returned.isEmpty) return RefundResult.zero;
-  return computeRefund(
+  final paid = round2(saleTotal + storeCreditUsed);
+  final refund = computeRefund(
     soldLines,
     returned,
     SaleFigures(
       subtotal: saleSubtotal,
-      total: saleTotal,
+      total: paid,
       deliveryFee: deliveryFee,
       taxBreakdown: taxBreakdown,
       alreadyRefunded: alreadyRefunded,
     ),
     storeRatePct,
+  );
+  if (storeCreditUsed <= 0 || paid <= 0) return refund;
+  // In proportion, and never more credit than the sale used (splitRefund in
+  // s-back/src/services/refund.ts).
+  final before = round2(alreadyRefunded * storeCreditUsed / paid);
+  final left = round2(storeCreditUsed - before).clamp(0.0, storeCreditUsed);
+  final share = round2(refund.amount * storeCreditUsed / paid);
+  return RefundResult(
+    amount: refund.amount,
+    tax: refund.tax,
+    net: refund.net,
+    storeCredit: share < left ? share : left,
   );
 }

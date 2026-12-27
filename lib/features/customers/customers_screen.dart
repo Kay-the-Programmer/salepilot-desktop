@@ -14,6 +14,7 @@ import '../../shared/currency.dart';
 import '../pos/pos_data_controller.dart';
 import 'collect_screen.dart';
 import '../../shared/app_ui.dart';
+import '../../shared/toast.dart';
 
 /// Customers: the shop's list, the web's Customers place and the phone's.
 ///
@@ -183,7 +184,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
       await ref.read(customersRepositoryProvider).setWholesale(c.id, on);
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      Toaster.of(context).show(e.message, problem: true);
     }
   }
 

@@ -22,19 +22,6 @@ class CategoriesRepository {
             .toList(),
       );
 
-  Future<List<Category>> listAll() async {
-    final rows = await db.allCategories();
-    return rows.map(_toModel).toList();
-  }
-
-  Future<Category?> findById(String id) async {
-    final rows = await db.allCategories();
-    for (final r in rows) {
-      if (r.id == id) return _toModel(r);
-    }
-    return null;
-  }
-
   /// Concurrent callers share one request (see ProductsRepository.pullFromServer).
   Future<void> pullFromServer() {
     return _inFlight ??= _pull().whenComplete(() => _inFlight = null);
@@ -75,9 +62,7 @@ class CategoriesRepository {
     });
   }
 
-  /// Create a new category. Online: server creates + we upsert the returned
-  /// row. Offline: fall back to a local-only row with `local-*` id so the
-  /// user can attach it immediately; reconciliation happens on next pull.
+  /// Create a new category. Needs a connection.
   Future<Category> createCategory({required String name}) async {
     final body = {'name': name};
     try {
@@ -98,12 +83,11 @@ class CategoriesRepository {
         ),
       ]);
       return Category(id: id, name: created.name, parentId: created.parentId);
-    } on ApiException {
-      final localId = 'local-${_uuid.v4()}';
-      await db.upsertCategories([
-        CategoriesCompanion.insert(id: localId, name: name),
-      ]);
-      return Category(id: localId, name: name);
+    } on ApiException catch (e) {
+      // Said, not made up here: a category only this till knew was never sent,
+      // and a product filed under it was refused.
+      if (e.statusCode != null) rethrow;
+      throw ApiException(null, 'Connect to the internet to add a category.');
     }
   }
 

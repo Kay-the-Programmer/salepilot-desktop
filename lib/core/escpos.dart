@@ -86,6 +86,14 @@ class EscPosBuilder {
   /// every money line on a receipt takes. Padding comes from the roll's column
   /// count, which is why the width setting has to be right.
   EscPosBuilder columnsRow(String left, String right) {
+    // No room beside a label: the value goes under it, whole.
+    if (right.length >= columns) {
+      line(left);
+      for (final part in wrapEscPos(right, columns)) {
+        line(part);
+      }
+      return this;
+    }
     final maxLeft = columns - right.length - 1;
     final l = maxLeft <= 0
         ? ''
@@ -212,15 +220,21 @@ List<String> wrapEscPos(String value, int columns) {
   if (words.isEmpty) return [''];
   final lines = <String>[];
   var current = '';
-  for (final word in words) {
-    if (current.isEmpty) {
-      current = word.length > columns ? word.substring(0, columns) : word;
-    } else if (current.length + 1 + word.length <= columns) {
-      current = '$current $word';
-    } else {
+  for (var word in words) {
+    if (current.isNotEmpty) {
+      if (current.length + 1 + word.length <= columns) {
+        current = '$current $word';
+        continue;
+      }
       lines.add(current);
-      current = word.length > columns ? word.substring(0, columns) : word;
     }
+    // Broken over as many lines as it takes: what was past the edge used to be
+    // dropped, and a ZRA signature is one long word.
+    while (word.length > columns) {
+      lines.add(word.substring(0, columns));
+      word = word.substring(columns);
+    }
+    current = word;
   }
   if (current.isNotEmpty) lines.add(current);
   return lines;

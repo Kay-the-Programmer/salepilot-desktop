@@ -12,6 +12,7 @@ import '../../../data/repositories/overrides_repository.dart';
 import '../../../shared/currency.dart';
 import 'manager_override_dialog.dart';
 import '../../../shared/app_ui.dart';
+import '../../../shared/toast.dart';
 
 /// Records money paid out of the till — transport, airtime, a delivery fee.
 ///
@@ -176,15 +177,8 @@ class _RecordExpenseDialogState extends ConsumerState<RecordExpenseDialog> {
       ref.read(syncEngineProvider).drain();
       if (!mounted) return;
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(
-            'Expense recorded · '
-            '${formatCurrency(_amount!, widget.settings)}',
-          ),
-        ),
-      );
+      Toaster.of(context).show('Expense recorded · '
+            '${formatCurrency(_amount!, widget.settings)}');
     } catch (e) {
       if (mounted) {
         setState(() {

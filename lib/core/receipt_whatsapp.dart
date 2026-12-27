@@ -22,7 +22,7 @@ String receiptWhatsAppText(Sale sale, StoreSettings settings, {String? attendedB
     '*Total: ${m(sale.total)}*',
     if (paid.isNotEmpty) 'Paid: $paid',
     if ((sale.changeDue ?? 0) > 0) 'Change: ${m(sale.changeDue!)}',
-    if (sale.paymentStatus != 'paid') 'Balance due: ${m(sale.total - sale.amountPaid)}',
+    if (sale.paymentStatus != 'paid' && sale.balanceDue > 0) 'Balance due: ${m(sale.balanceDue)}',
     if (served.isNotEmpty) 'Served by $served',
     '',
     'Thank you for shopping with us!',

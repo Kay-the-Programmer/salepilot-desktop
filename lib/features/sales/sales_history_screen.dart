@@ -14,6 +14,7 @@ import '../pos/pos_data_controller.dart';
 import '../pos/widgets/receipt_dialog.dart';
 import 'sale_summary.dart';
 import '../../shared/app_ui.dart';
+import '../../shared/toast.dart';
 
 /// Sales rung up recently, and a way to hand over the receipt again.
 ///
@@ -79,16 +80,13 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
             attendedBy: sale.attendedBy,
           );
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Receipt ${receiptCode(sale.transactionId)} sent to the printer')));
+      Toaster.of(context).show('Receipt sent to the printer', detail: receiptCode(sale.transactionId));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e is PrintFailure ? e.message : 'Could not print the receipt'),
-          action: SnackBarAction(label: 'Show', onPressed: () => _view(sale, settings)),
-        ),
+      Toaster.of(context).show(
+        e is PrintFailure ? e.message : 'Could not print the receipt',
+        problem: true,
+        action: ToastAction('Show', () => _view(sale, settings)),
       );
     } finally {
       if (mounted) setState(() => _printing = null);

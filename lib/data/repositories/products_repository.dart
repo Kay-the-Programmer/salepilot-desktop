@@ -44,11 +44,6 @@ class ProductsRepository {
     return rows.map(_toModel).toList();
   }
 
-  Future<Product?> findByCode(String code) async {
-    final row = await db.findProductByBarcodeOrSku(code);
-    return row == null ? null : _toModel(row);
-  }
-
   /// Refresh the catalog from the server. Returns the number of products the
   /// server has. Nothing is downloaded when it still has what was saved here.
   ///
@@ -122,6 +117,7 @@ class ProductsRepository {
         wholesalePrice: Value(p.wholesalePrice),
         priceTiersJson: Value(jsonEncode(p.priceTiers)),
         sellPacksJson: Value(jsonEncode(p.sellPacks)),
+        variantGroupId: Value(p.variantGroupId),
       );
     }).toList();
     await db.upsertProducts(rows);
@@ -163,7 +159,8 @@ class ProductsRepository {
     await db.transaction(() async {
       for (final entry in productIdToQty.entries) {
         await db.customUpdate(
-          'UPDATE products SET stock = stock + ? WHERE id = ?',
+          // Something made to order never left stock, so it does not go back.
+          'UPDATE products SET stock = stock + ? WHERE id = ? AND track_stock <> 0',
           variables: [
             Variable.withReal(entry.value),
             Variable.withString(entry.key),
@@ -186,13 +183,13 @@ class ProductsRepository {
   /// Enqueue a server mutation with a fresh idempotency key so a retry after a
   /// lost response can be deduped by the backend.
   Future<void> _enqueue(String endpoint, String method, String bodyJson,
-      {String? refKey}) {
+      {String? refKey, String? key}) {
     return db.enqueueSync(SyncQueueCompanion.insert(
       endpoint: endpoint,
       method: Value(method),
       bodyJson: bodyJson,
       refKey: Value(refKey),
-      idempotencyKey: Value(_uuid.v4()),
+      idempotencyKey: Value(key ?? _uuid.v4()),
       createdAt: _now,
     ));
   }
@@ -212,6 +209,8 @@ class ProductsRepository {
     double? reorderPoint,
     String? description,
     String unitOfMeasure = 'unit',
+    int? unitsPerBox,
+    double? boxCost,
     List<String> imagePaths = const [],
   }) async {
     final body = <String, dynamic>{
@@ -226,6 +225,8 @@ class ProductsRepository {
       'reorderPoint': ?reorderPoint,
       'description': ?description,
       'unitOfMeasure': unitOfMeasure,
+      'unitsPerCarton': ?unitsPerBox,
+      'cartonPrice': ?boxCost,
     };
 
     Product local(String id) => Product(
@@ -243,10 +244,16 @@ class ProductsRepository {
           imageUrls: imagePaths,
           brand: brand,
           reorderPoint: reorderPoint,
+          unitsPerBox: unitsPerBox,
+          boxCost: boxCost,
         );
 
+    // One key for this attempt and any replay of it: a create whose answer was
+    // lost used to be sent again as a new product.
+    final key = _uuid.v4();
     try {
-      final res = await api.post('/products', body: body);
+      final res = await api.post('/products',
+          body: body, headers: {'X-Idempotency-Key': key});
       final json = _firstObject(res);
       final created = json.isEmpty ? local('local-${_uuid.v4()}') : Product.fromJson(json);
       // Server-side JSON create can't carry the picked image files; keep the
@@ -256,13 +263,18 @@ class ProductsRepository {
           : created;
       await _upsertLocal(withImages);
       return withImages;
-    } on ApiException {
+    } on ApiException catch (e) {
+      // A refusal (the SKU is taken, the plan is full) is the answer. Saved
+      // here anyway, it became a product only this till had, and its sales were
+      // refused too.
+      final status = e.statusCode;
+      if (status != null && status < 500 && status != 408 && status != 429) rethrow;
       final product = local('local-${_uuid.v4()}');
       await _upsertLocal(product);
       // refKey lets the engine (a) hold back mutations queued against this
       // product until the create lands, and (b) adopt the server-assigned id.
       await _enqueue('/products', 'POST', jsonEncode(body),
-          refKey: 'product:${product.id}');
+          refKey: 'product:${product.id}', key: key);
       return product;
     }
   }
@@ -283,6 +295,11 @@ class ProductsRepository {
     Value<int?> unitsPerBox = const Value.absent(),
     Value<double?> boxCost = const Value.absent(),
   }) async {
+    // Null means "keep" to the server. Blank is sent only for what this edit
+    // emptied, so a value added on another device since is not wiped.
+    final had = await db.productById(productId);
+    Object? cleared(Object? now, Object? before, Object blank) =>
+        now == null && before != null ? blank : now;
     await db.updateProductRow(
       productId,
       ProductsCompanion(
@@ -301,23 +318,57 @@ class ProductsRepository {
         updatedAt: Value(DateTime.now().toUtc().toIso8601String()),
       ),
     );
-    if (_isServerSynced(productId)) {
-      final body = <String, dynamic>{
-        'name': name,
-        'sku': sku,
-        'barcode': barcode,
-        'brand': brand,
-        'price': price,
-        'costPrice': costPrice,
-        'reorderPoint': reorderPoint,
-        'description': description,
-        'unitOfMeasure': unitOfMeasure,
-        if (categoryId.present) 'categoryId': categoryId.value,
-        if (unitsPerBox.present) 'unitsPerCarton': unitsPerBox.value,
-        if (boxCost.present) 'cartonPrice': boxCost.value,
-      };
-      await _enqueue('/products/$productId', 'PUT', jsonEncode(body));
-    }
+    // Queued for a `local-*` product too: the engine holds it until the create
+    // has landed. It used to be dropped, and the next pull undid the edit.
+    final body = <String, dynamic>{
+      'name': name,
+      'sku': sku,
+      'barcode': cleared(barcode, had?.barcode, ''),
+      'brand': cleared(brand, had?.brand, ''),
+      'price': price,
+      'costPrice': costPrice,
+      'reorderPoint': cleared(reorderPoint, had?.reorderPoint, ''),
+      'description': description,
+      'unitOfMeasure': unitOfMeasure,
+      if (categoryId.present) 'categoryId': categoryId.value ?? '',
+      if (unitsPerBox.present) 'unitsPerCarton': unitsPerBox.value,
+      // The server keeps the old one when it is sent null; 0 clears it.
+      if (boxCost.present) 'cartonPrice': boxCost.value ?? 0,
+    };
+    await _enqueue('/products/$productId', 'PUT', jsonEncode(body));
+  }
+
+  /// Change only the price, the cost or how it is bought. Sent as just those
+  /// fields, so it cannot put back a name or a barcode edited elsewhere.
+  Future<void> updateMoney(
+    String productId, {
+    double? price,
+    double? costPrice,
+    int? unitsPerBox,
+    double? boxCost,
+  }) async {
+    await db.updateProductRow(
+      productId,
+      ProductsCompanion(
+        price: Value.absentIfNull(price),
+        costPrice: Value.absentIfNull(costPrice),
+        unitsPerBox: Value.absentIfNull(unitsPerBox),
+        boxCost: Value.absentIfNull(boxCost),
+        updatedAt: Value(DateTime.now().toUtc().toIso8601String()),
+      ),
+    );
+    // Queued for a `local-*` product too: the engine holds it until the create
+    // has landed.
+    await _enqueue(
+      '/products/$productId',
+      'PUT',
+      jsonEncode({
+        'price': ?price,
+        'costPrice': ?costPrice,
+        'unitsPerCarton': ?unitsPerBox,
+        'cartonPrice': ?boxCost,
+      }),
+    );
   }
 
   /// Archive / restore a product (soft delete).
@@ -341,7 +392,8 @@ class ProductsRepository {
     }
   }
 
-  /// Set a product's stock to an absolute value, logging the movement.
+  /// Set a product's stock to what was counted, logging the movement. For
+  /// counts only: anything else goes through [moveStock].
   Future<void> adjustStock({
     required String productId,
     required double newAbsoluteStock,
@@ -366,53 +418,38 @@ class ProductsRepository {
     );
   }
 
-  /// Goods coming in. Sent as the amount that arrived, not a new total: a total
-  /// worked out here would undo sales another till made in the meantime, and
-  /// the books would record the wrong size of delivery. The queue's idempotency
-  /// key keeps a retry from adding it twice.
-  Future<void> receiveStock({
+  /// Stock that came in ([change] above zero) or went out. Sent as the amount
+  /// that moved, not a new total: a total worked out here would undo sales
+  /// another till made in the meantime, and the books would record the wrong
+  /// size of delivery or loss. The queue's idempotency key keeps a retry from
+  /// moving it twice.
+  Future<void> moveStock({
     required String productId,
-    required double added,
+    required double change,
+    required String reason,
     String? note,
   }) async {
     final row = await db.productById(productId);
     final previous = row?.stock ?? 0;
-    final next = previous + added;
+    // The server stops at none left, so this does too.
+    final next = previous + change < 0 ? 0.0 : previous + change;
     await db.updateProductRow(productId, ProductsCompanion(stock: Value(next)));
+    final delivery = reason == receivingStockReason;
     await _logMovement(
       productId: productId,
       productName: row?.name ?? productId,
       previous: previous,
       next: next,
-      reason: (note == null || note.isEmpty) ? 'Received stock' : 'Received: $note',
+      reason: !delivery
+          ? reason
+          : (note == null || note.isEmpty)
+              ? 'Received stock'
+              : 'Received: $note',
     );
     await _enqueue(
       '/products/$productId/stock',
       'PATCH',
-      jsonEncode({'newQuantity': added, 'reason': receivingStockReason, 'mode': 'delta'}),
-    );
-  }
-
-  /// Receive a shipment: add `boxesReceived * unitsPerBox` units, remember the
-  /// box config for next time, and log the movement.
-  Future<void> receiveShipment({
-    required Product product,
-    required int boxesReceived,
-    required int unitsPerBox,
-    double? boxCost,
-    String? note,
-  }) async {
-    await db.updateProductRow(
-      product.id,
-      ProductsCompanion(
-        unitsPerBox: Value(unitsPerBox),
-        boxCost: boxCost != null ? Value(boxCost) : const Value.absent(),
-      ),
-    );
-    await receiveStock(
-      productId: product.id,
-      added: (boxesReceived * unitsPerBox).toDouble(),
-      note: note,
+      jsonEncode({'newQuantity': change, 'reason': reason, 'mode': 'delta'}),
     );
   }
 
@@ -459,6 +496,7 @@ class ProductsRepository {
         wholesalePrice: Value(p.wholesalePrice),
         priceTiersJson: Value(jsonEncode(p.priceTiers)),
         sellPacksJson: Value(jsonEncode(p.sellPacks)),
+        variantGroupId: Value(p.variantGroupId),
         ),
       ]);
 
@@ -497,6 +535,7 @@ class ProductsRepository {
         wholesalePrice: row.wholesalePrice,
         priceTiers: Product.jsonRows(row.priceTiersJson),
         sellPacks: Product.jsonRows(row.sellPacksJson),
+        variantGroupId: row.variantGroupId,
       );
 
   static List<String> _decodeStringList(String json) {

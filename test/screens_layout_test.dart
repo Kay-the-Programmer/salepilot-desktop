@@ -36,6 +36,9 @@ import 'package:salepilot_desktop/features/dashboard/dashboard_controller.dart';
 import 'package:salepilot_desktop/features/dashboard/dashboard_screen.dart';
 import 'package:salepilot_desktop/features/dashboard/scorecard_screen.dart';
 import 'package:salepilot_desktop/features/help/user_guide_screen.dart';
+import 'package:salepilot_desktop/core/stock/product_checks.dart';
+import 'package:salepilot_desktop/features/inventory/checks/stock_sheets.dart';
+import 'package:salepilot_desktop/features/inventory/checks/till_stock_desk.dart';
 import 'package:salepilot_desktop/features/inventory/inventory_controller.dart';
 import 'package:salepilot_desktop/features/inventory/inventory_screen.dart';
 import 'package:salepilot_desktop/features/inventory/stock_take_screen.dart';
@@ -43,9 +46,7 @@ import 'package:salepilot_desktop/features/inventory/widgets/category_picker_dia
 import 'package:salepilot_desktop/features/inventory/widgets/product_create_dialog.dart';
 import 'package:salepilot_desktop/features/inventory/widgets/product_edit_dialog.dart';
 import 'package:salepilot_desktop/features/inventory/widgets/product_picker_dialog.dart';
-import 'package:salepilot_desktop/features/inventory/widgets/receive_shipment_dialog.dart';
 import 'package:salepilot_desktop/features/inventory/widgets/stock_activity_dialog.dart';
-import 'package:salepilot_desktop/features/inventory/widgets/stock_adjustment_dialog.dart';
 import 'package:salepilot_desktop/features/pos/cart_controller.dart';
 import 'package:salepilot_desktop/features/pos/pos_data_controller.dart';
 import 'package:salepilot_desktop/features/pos/widgets/cash_drawer_dialog.dart';
@@ -430,6 +431,17 @@ Future<void> _seed(AppDatabase db, {required bool counting}) async {
   await db.recordStockTakeCount('p2', 1);
 }
 
+/// A sheet that opens itself, as a button on a screen would open it.
+Widget _sheet(Future<void> Function(BuildContext, TillStockDesk) open) => Consumer(
+      builder: (context, ref, _) {
+        ref.watch(checkItemsProvider);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted && ModalRoute.of(context)!.isCurrent) open(context, ref.read(stockDeskProvider));
+        });
+        return const SizedBox();
+      },
+    );
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
@@ -482,7 +494,13 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = AppPrefs(await SharedPreferences.getInstance());
     final db = AppDatabase.forTesting(NativeDatabase.memory());
-    await tester.runAsync(() => _seed(db, counting: name == 'stock-take-counting'));
+    await tester.runAsync(() async {
+      await _seed(db, counting: name == 'stock-take-counting');
+      // A crate's price typed as the cost of one.
+      if (name == 'stock' || name == 'd-fix-run') {
+        await db.updateProductRow('p2', const ProductsCompanion(costPrice: Value(755)));
+      }
+    });
     final boundary = GlobalKey();
 
     final container = ProviderContainer(overrides: [
@@ -601,8 +619,10 @@ void main() {
     'd-edit-product': ProductEditDialog(product: _products[1]),
     'd-pick-product': ProductPickerDialog(settings: _settings, title: 'Receive stock', subtitle: 'Pick the product'),
     'd-pick-category': const CategoryPickerDialog(),
-    'd-receive-stock': ReceiveShipmentDialog(product: _products[1], settings: _settings),
-    'd-adjust-stock': StockAdjustmentDialog(product: _products[1], settings: _settings),
+    'd-receive-stock': _sheet((c, desk) => openStockSheet(c, desk, checkItemOf(_products[1]))),
+    'd-count-stock': _sheet((c, desk) => openStockSheet(c, desk, checkItemOf(_products[1]), direction: StockDirection.count)),
+    'd-change-cost': _sheet((c, desk) => openCostSheet(c, desk, checkItemOf(_products[1]))),
+    'd-fix-run': _sheet((c, desk) => openFixRun(c, desk)),
     'd-stock-activity': const StockActivityDialog(),
     'd-cash-drawer': CashDrawerDialog(settings: _settings),
     'd-customer': CustomerCaptureDialog(customers: _customers),

@@ -568,7 +568,7 @@ const List<GuideSection> kGuideSections = <GuideSection>[
         id: 'trouble-sync',
         title: 'Something I did has not appeared on another device',
         summary: 'Almost always the queue, waiting for a connection.',
-        keywords: <String>['sync', 'missing', 'not showing', 'offline', 'queue', 'stuck'],
+        keywords: <String>['sync', 'missing', 'not showing', 'offline', 'queue', 'stuck', 'not saved', 'unsent', 'try again'],
         blocks: <GuideBlock>[
           GuideBlock('p', text: 'Work done on a device with no connection sits on that device until it can be sent. Until then, no other device knows about it.'),
           GuideBlock('steps', items: <String>['Open **Sync diagnostics** from the menu behind your initial on the till (or press **F1**). It lists what has been sent and what is still waiting.', 'Get the till onto a working connection and leave the app open for a minute.', 'Use the refresh button at the top of the till to pull down the latest from the server.']),

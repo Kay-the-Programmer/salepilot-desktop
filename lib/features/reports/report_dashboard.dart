@@ -36,8 +36,6 @@ class ReportDashboard {
   final double inventoryRetailValue;
 
   double get netCashflow => cashInflow - cashOutflow;
-  double get profitMargin =>
-      totalRevenue > 0 ? (totalProfit / totalRevenue * 100) : 0;
 
   factory ReportDashboard.fromJson(Map<String, dynamic> json) {
     // API returns nested: { sales: {...}, inventory: {...}, cashflow: {...}, customers: {...} }

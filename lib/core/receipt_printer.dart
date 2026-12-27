@@ -59,11 +59,6 @@ class ReceiptPrinter {
     }
   }
 
-  /// Printers whose model name marks them as thermal, so settings can lead with
-  /// the one that is almost certainly the counter printer.
-  Future<List<Printer>> availableThermal() async =>
-      (await available()).where((p) => looksThermal(p.name)).toList();
-
   PrinterConnection get connection =>
       PrinterConnection.fromName(_prefs.printerConnectionName);
 

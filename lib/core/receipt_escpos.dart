@@ -30,7 +30,10 @@ Uint8List buildReceiptEscPos(
 
   // ── Header ──
   b.align(EscPosAlign.center).bold(true).size(true);
-  b.line(settings.storeName);
+  // Double width halves the columns.
+  for (final l in wrapEscPos(settings.storeName, columns ~/ 2)) {
+    b.line(l);
+  }
   b.size(false).bold(false);
   final address = settings.address;
   if (address != null && address.isNotEmpty) {
@@ -64,13 +67,20 @@ Uint8List buildReceiptEscPos(
     for (final l in wrapEscPos(item.name, columns)) {
       b.line(l);
     }
-    b.columnsRow(
-      // Packs: "3 × Carton (24) + 5 = 77 units", as the web receipt says it.
-      item.soldAs != null
-          ? '  ${item.soldAs} = ${_qty(item.quantity)} units'
-          : '  ${_qty(item.quantity)} x ${money(item.price)}',
-      money(item.lineTotal),
-    );
+    // Packs: "3 × Carton (24) + 5 = 77 units", as the web receipt says it.
+    final quantity = item.soldAs != null
+        ? '${item.soldAs} = ${_qty(item.quantity)} units'
+        : '${_qty(item.quantity)} x ${money(item.price)}';
+    final amount = money(item.lineTotal);
+    if (quantity.length + amount.length + 3 <= columns) {
+      b.columnsRow('  $quantity', amount);
+    } else {
+      // Packs are wordy. On a narrow roll the units were cut off the end.
+      for (final l in wrapEscPos(quantity, columns - 2)) {
+        b.line('  $l');
+      }
+      b.columnsRow('', amount);
+    }
   }
   b.rule();
 
@@ -228,8 +238,10 @@ String receiptCode(String transactionId) {
 }
 
 String _row(int columns, String left, String right) {
-  final gap = (columns - left.length - right.length).clamp(1, columns);
-  return '$left${' ' * gap}$right';
+  final room = (columns - right.length - 1).clamp(0, columns);
+  final l = left.length > room ? left.substring(0, room) : left;
+  final gap = (columns - l.length - right.length).clamp(0, columns);
+  return '$l${' ' * gap}$right';
 }
 
 String _clip(String value, int max) =>

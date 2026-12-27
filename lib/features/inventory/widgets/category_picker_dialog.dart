@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../../data/api/api_client.dart';
 import '../../../app_providers.dart';
 import '../../../core/theme.dart';
 import '../../../data/models/category.dart';
 import '../../../shared/app_ui.dart';
+import '../../../shared/toast.dart';
 
 /// Pops a sheet to pick (or create) a category. Returns the chosen
 /// [Category], or `null` if the user cancelled / cleared the selection.
@@ -156,8 +158,9 @@ class _CategoryPickerDialogState extends ConsumerState<CategoryPickerDialog> {
       if (mounted) Navigator.of(context).pop(c);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to create category: $e')),
+        Toaster.of(context).show(
+          e is ApiException ? e.message : 'Could not add the category\nTry again.',
+          problem: true,
         );
         setState(() => _creating = false);
       }
